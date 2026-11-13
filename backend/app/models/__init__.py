@@ -1,7 +1,7 @@
 """Import every model so Base.metadata is complete (Alembic autogenerate relies on this)."""
 
 from app.db.base import Base
-from app.models.billing import Invoice, InvoiceItem, Payment
+from app.models.billing import Invoice, InvoiceItem, PackageSession, PatientPackage, Payment, PriceItem
 from app.models.clinic import Branch, Clinic, ClinicMember, PhysioProfile, Subscription
 from app.models.clinical import (
     CarePlan,

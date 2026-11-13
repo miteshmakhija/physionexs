@@ -9,7 +9,7 @@ import { api, type Schemas } from '@/lib/api'
 
 /** Flags inbox: what the recovery-twin rules want a physio to look at. */
 export default function Flags() {
-  const { clinicId, isOwner, role } = useClinic()
+  const { clinicId, isClinician } = useClinic()
   const [state, setState] = useState<'active' | 'closed'>('active')
   const q = useQuery({
     queryKey: ['flags', state],
@@ -26,7 +26,7 @@ export default function Flags() {
       {!q.data ? <Loader /> : q.data.length === 0 ? (
         <p className="border-y border-line py-10 text-center text-[14px] text-muted">{state === 'active' ? 'Nothing needs attention right now.' : 'No closed flags yet.'}</p>
       ) : (
-        <FlagList flags={q.data} clinicId={clinicId} canWrite={isOwner || role === 'physio'} />
+        <FlagList flags={q.data} clinicId={clinicId} canWrite={isClinician} />
       )}
     </div>
   )

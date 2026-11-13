@@ -66,6 +66,7 @@ class MembershipOut(BaseModel):
     clinic_name: str
     role: MembershipRole
     branch_id: uuid.UUID | None
+    can_treat: bool = False  # may write patient records: owner, physios, and staff given clinical access
     twin_pilot: bool = False  # recovery-twin features switched on for this clinic
     ai_assist: bool = False  # AI assist switched on for this clinic and configured on the server
 

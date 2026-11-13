@@ -21,6 +21,7 @@ class InvoiceLineIn(BaseModel):
     detail: Annotated[str, Field(max_length=200)] | None = None
     quantity: Annotated[int, Field(ge=1, le=100)] = 1
     rate_paise: Annotated[int, Field(ge=0, le=100_000_000)]
+    sessions: Annotated[int, Field(ge=1, le=200)] | None = None  # a package: sessions per unit, tracked on the patient's file
 
 
 class InvoiceIn(BaseModel):
@@ -30,6 +31,41 @@ class InvoiceIn(BaseModel):
     due_on: date | None = None
     notes: Annotated[str, Field(max_length=1000)] | None = None
     paid_via: Method | None = None  # set to record the invoice as already paid
+
+
+class PriceItemIn(BaseModel):
+    name: Annotated[str, Field(min_length=1, max_length=200)]
+    detail: Annotated[str, Field(max_length=200)] | None = None
+    rate_paise: Annotated[int, Field(ge=0, le=100_000_000)]
+    sessions: Annotated[int, Field(ge=1, le=200)] | None = None  # set for a package, e.g. 10
+
+
+class PriceItemOut(PriceItemIn):
+    id: uuid.UUID
+
+
+class PackageUseIn(BaseModel):
+    note: Annotated[str, Field(max_length=200)] | None = None
+
+
+class PackageUseOut(BaseModel):
+    id: uuid.UUID
+    used_at: datetime
+    by: str | None
+    note: str | None
+
+
+class PackageOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    sessions_total: int
+    sessions_used: int
+    invoice_id: uuid.UUID | None
+    invoice_number: str | None
+    invoice_status: InvoiceStatus | None
+    is_void: bool
+    created_at: datetime
+    uses: list[PackageUseOut]
 
 
 class PayIn(BaseModel):
@@ -233,6 +269,7 @@ class StaffIn(BaseModel):
     joined_on: date | None = None
     employee_code: Annotated[str, Field(max_length=20)] | None = None
     registration_no: Annotated[str, Field(max_length=60)] | None = None  # physiotherapists: council reg. no.
+    clinical_access: bool = False  # staff: may work on patient records like a physio
 
 
 class StaffUpdate(BaseModel):
@@ -247,6 +284,7 @@ class StaffUpdate(BaseModel):
     branch_id: uuid.UUID | None = None  # sent as null: works at all branches
     employee_code: Annotated[str, Field(max_length=20)] | None = None
     is_active: bool | None = None
+    clinical_access: bool | None = None
 
 
 class StaffOut(BaseModel):
@@ -264,8 +302,10 @@ class StaffOut(BaseModel):
     branch_name: str | None
     joined_on: date | None
     is_active: bool
+    clinical_access: bool = False
     today: AttendanceStatus | None
     check_in: time | None
+    check_out: time | None = None
 
 
 class AttendanceIn(BaseModel):

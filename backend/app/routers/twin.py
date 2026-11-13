@@ -11,7 +11,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, sta
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.core.deps import DB, CurrentUser, require_clinic_member
+from app.core.deps import DB, CurrentUser, require_clinic_member, require_clinician
 from app.models.clinic import Clinic, ClinicMember, MembershipRole
 from app.models.clinical import Consultation
 from app.models.patient import ClinicPatient
@@ -65,7 +65,7 @@ def _pilot(dep):
 
 
 Member = Annotated[ClinicMember, Depends(_pilot(require_clinic_member()))]
-Clinician = Annotated[ClinicMember, Depends(_pilot(require_clinic_member(MembershipRole.OWNER, MembershipRole.PHYSIO)))]
+Clinician = Annotated[ClinicMember, Depends(_pilot(require_clinician()))]
 
 
 def _measurement_or_404(db: Session, clinic_id: uuid.UUID, measurement_id: uuid.UUID) -> Measurement:

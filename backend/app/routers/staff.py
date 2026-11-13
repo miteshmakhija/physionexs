@@ -48,7 +48,8 @@ def _staff_out(db: Session, m: ClinicMember, day: date | None = None) -> StaffOu
     return StaffOut(
         id=m.id, user_id=user.id, full_name=user.full_name, phone=user.phone, email=user.email, role=m.role, job_title=m.job_title, department=m.department,
         employee_code=m.employee_code, monthly_salary_paise=m.monthly_salary_paise, branch_id=m.branch_id, branch_name=branch.name if branch else None,
-        joined_on=m.joined_on, is_active=m.is_active, today=att.status if att else None, check_in=att.check_in if att else None,
+        joined_on=m.joined_on, is_active=m.is_active, clinical_access=m.clinical_access, today=att.status if att else None,
+        check_in=att.check_in if att else None, check_out=att.check_out if att else None,
     )
 
 
@@ -87,6 +88,7 @@ def add_staff(body: StaffIn, member: Owner, user: CurrentUser, db: DB, request: 
         clinic_id=member.clinic_id, user_id=person.id, role=body.role, branch_id=body.branch_id, job_title=body.job_title,
         department=body.department, monthly_salary_paise=body.monthly_salary_paise, joined_on=body.joined_on or _today(),
         employee_code=body.employee_code or _next_code(db, member.clinic_id),
+        clinical_access=body.clinical_access and body.role == MembershipRole.STAFF,
     )
     db.add(m)
     if body.role == MembershipRole.PHYSIO and body.registration_no and not db.scalar(select(PhysioProfile.id).where(PhysioProfile.user_id == person.id)):
@@ -133,8 +135,12 @@ def update_staff(member_id: uuid.UUID, body: StaffUpdate, member: Owner, user: C
             person.password_hash = hash_password(account["password"])
             for token in db.scalars(select(RefreshToken).where(RefreshToken.user_id == person.id, RefreshToken.revoked_at.is_(None))):
                 token.revoked_at = datetime.now(UTC)  # new password: sign them out everywhere
+    if changes.get("clinical_access") and (changes.get("role") or m.role) != MembershipRole.STAFF:
+        changes.pop("clinical_access")  # owners and physios have it already
     for k, v in changes.items():
         setattr(m, k, v)
+    if m.role != MembershipRole.STAFF:
+        m.clinical_access = False
     audit.record(db, action="update", entity="clinic_member", entity_id=m.id, actor_user_id=user.id, clinic_id=member.clinic_id, request=request)
     db.commit()
     return _staff_out(db, m)
@@ -175,6 +181,12 @@ def mark_attendance(body: AttendanceIn, member: Owner, db: DB) -> StaffOut:
     return _staff_out(db, m, body.day)
 
 
+@router.get("/attendance/me", response_model=StaffOut)
+def my_attendance(member: Member, db: DB) -> StaffOut:
+    """The signed-in member's attendance today, so the check-in button shows where they are."""
+    return _staff_out(db, member, _today())
+
+
 @router.post("/attendance/check-in", response_model=StaffOut)
 def check_in(member: Member, db: DB) -> StaffOut:
     """A team member checks themselves in (from the practice console or the app)."""
@@ -183,6 +195,20 @@ def check_in(member: Member, db: DB) -> StaffOut:
     if att and att.check_in:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Already checked in at {att.check_in:%H:%M}")
     _upsert_attendance(db, member.id, now.date(), AttendanceStatus.PRESENT, now.time().replace(second=0, microsecond=0))
+    db.commit()
+    return _staff_out(db, member, now.date())
+
+
+@router.post("/attendance/check-out", response_model=StaffOut)
+def check_out(member: Member, db: DB) -> StaffOut:
+    """A team member checks themselves out at the end of the day."""
+    now = datetime.now(TZ)
+    att = db.scalar(select(Attendance).where(Attendance.member_id == member.id, Attendance.day == now.date()))
+    if att is None or att.check_in is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Check in first")
+    if att.check_out:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Already checked out at {att.check_out:%H:%M}")
+    att.check_out = now.time().replace(second=0, microsecond=0)
     db.commit()
     return _staff_out(db, member, now.date())
 

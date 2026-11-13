@@ -166,7 +166,7 @@ function Leave({ clinicId }: { clinicId: string }) {
 }
 
 type Member = Schemas['StaffOut']
-const EMPTY_MEMBER = { full_name: '', email: '', password: '', phone: '', role: 'staff', job_title: '', department: '', salary: '', branch_id: '', registration_no: '', active: 'yes' }
+const EMPTY_MEMBER = { full_name: '', email: '', password: '', phone: '', role: 'staff', job_title: '', department: '', salary: '', branch_id: '', registration_no: '', active: 'yes', clinical: 'no' }
 
 function Team({ clinicId }: { clinicId: string }) {
   const qc = useQueryClient()
@@ -181,7 +181,7 @@ function Team({ clinicId }: { clinicId: string }) {
     setF({
       full_name: m.full_name, email: m.email ?? '', password: '', phone: m.phone ?? '', role: m.role === 'physio' ? 'physio' : 'staff',
       job_title: m.job_title ?? '', department: m.department ?? '', salary: m.monthly_salary_paise ? String(m.monthly_salary_paise / 100) : '',
-      branch_id: m.branch_id ?? '', registration_no: '', active: m.is_active ? 'yes' : 'no',
+      branch_id: m.branch_id ?? '', registration_no: '', active: m.is_active ? 'yes' : 'no', clinical: m.clinical_access ? 'yes' : 'no',
     })
   }
   const reset = () => {
@@ -201,13 +201,13 @@ function Team({ clinicId }: { clinicId: string }) {
       ? api<Member>(`/clinic/staff/${editing.id}`, {
           method: 'PUT', clinicId,
           json: isOwnerRow ? job : {
-            ...job, full_name: f.full_name, email: f.email, phone: f.phone || null, role: f.role, is_active: f.active === 'yes',
+            ...job, full_name: f.full_name, email: f.email, phone: f.phone || null, role: f.role, is_active: f.active === 'yes', clinical_access: f.role === 'staff' && f.clinical === 'yes',
             ...(f.password ? { password: f.password } : {}),
           },
         })
       : api<Member>('/clinic/staff', {
           method: 'POST', clinicId,
-          json: { ...job, full_name: f.full_name, email: f.email, password: f.password, phone: f.phone || null, role: f.role, registration_no: f.registration_no || null },
+          json: { ...job, full_name: f.full_name, email: f.email, password: f.password, phone: f.phone || null, role: f.role, registration_no: f.registration_no || null, clinical_access: f.role === 'staff' && f.clinical === 'yes' },
         }),
     onSuccess: refresh,
   })
@@ -220,7 +220,7 @@ function Team({ clinicId }: { clinicId: string }) {
           <li key={m.id} className={cx('flex items-center gap-4 py-3 text-[14px]', editing?.id === m.id && 'bg-surface-2')}>
             <Avatar name={m.full_name} />
             <span className="min-w-0 flex-1">
-              <span className="block font-semibold">{m.full_name} <span className="eyebrow ml-1">{m.role === 'owner' ? 'Doctor-Admin' : m.role}{m.is_active ? '' : ' · inactive'}</span></span>
+              <span className="block font-semibold">{m.full_name} <span className="eyebrow ml-1">{m.role === 'owner' ? 'Doctor-Admin' : m.role}{m.clinical_access ? ' · clinical access' : ''}{m.is_active ? '' : ' · inactive'}</span></span>
               <span className="block text-[12.5px] text-muted">{[m.employee_code, m.job_title, m.department, m.branch_name ?? 'All branches', m.email, m.phone].filter(Boolean).join(' · ')}</span>
             </span>
             <span className="tabular-nums text-muted">{m.monthly_salary_paise ? `${rupees(m.monthly_salary_paise)}/mo` : ''}</span>
@@ -254,6 +254,14 @@ function Team({ clinicId }: { clinicId: string }) {
                 <option value="physio">Physiotherapist — clinical notes & prescribing</option>
               </Select>
             </Field>
+            {f.role === 'staff' && (
+              <Field label="Clinical access" hint="Lets them write notes, care plans, exercises, medicines, tests and history on patient files. Prescriptions still need a registered physio.">
+                <Select value={f.clinical} onChange={set('clinical')}>
+                  <option value="no">No — view patient files only</option>
+                  <option value="yes">Yes — work on patient records like a physio</option>
+                </Select>
+              </Field>
+            )}
             {!editing && f.role === 'physio' && <Field label="Council registration no." hint="Printed on their prescriptions."><Input value={f.registration_no} onChange={set('registration_no')} /></Field>}
           </>
         )}

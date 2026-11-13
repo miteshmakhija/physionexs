@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models.billing import Invoice, InvoiceItem, InvoiceStatus, Payment
+from app.models.billing import Invoice, InvoiceItem, InvoiceStatus, PatientPackage, Payment
 from app.models.clinic import Branch
 from app.models.patient import ClinicPatient
 from app.models.scheduling import Appointment, ConsultMode
@@ -23,6 +23,7 @@ class Line:
     rate_paise: int
     quantity: int = 1
     detail: str | None = None
+    sessions: int | None = None  # a package: sessions per unit
 
 
 def _next_number(db: Session, clinic_id: uuid.UUID, year: int) -> str:
@@ -81,7 +82,11 @@ def create_invoice(
         raise RuntimeError("Could not allocate an invoice number")
     for line in lines:
         db.add(InvoiceItem(invoice_id=inv.id, description=line.description, detail=line.detail, quantity=line.quantity,
-                           rate_paise=line.rate_paise, amount_paise=line.rate_paise * line.quantity))
+                           rate_paise=line.rate_paise, amount_paise=line.rate_paise * line.quantity, sessions=line.sessions))
+        if line.sessions:
+            # A package: the patient's file tracks the sessions used against it.
+            db.add(PatientPackage(clinic_id=clinic_id, clinic_patient_id=clinic_patient_id, invoice_id=inv.id,
+                                  name=line.description, sessions_total=line.sessions * line.quantity))
     return inv
 
 

@@ -36,7 +36,12 @@ export function BillingList() {
       <PageHeader
         title="Billing & invoices"
         subtitle="Payments, dues and receipts"
-        actions={<Link to="/clinic/billing/new" className="flex h-11 items-center bg-ink px-5 text-[12.5px] font-semibold uppercase tracking-[0.09em] text-white hover:bg-ink-2">Create invoice</Link>}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Link to="/clinic/billing/prices" className="flex h-11 items-center border border-ink px-5 text-[12.5px] font-semibold uppercase tracking-[0.09em] text-ink hover:bg-surface-2">Price list</Link>
+            <Link to="/clinic/billing/new" className="flex h-11 items-center bg-ink px-5 text-[12.5px] font-semibold uppercase tracking-[0.09em] text-white hover:bg-ink-2">Create invoice</Link>
+          </div>
+        }
       />
       {s && (
         <div className="mb-8 grid gap-3 sm:grid-cols-3">
@@ -82,7 +87,16 @@ export function BillingList() {
   )
 }
 
-type Line = { description: string; detail: string; quantity: number; rate: string }
+type Line = { description: string; detail: string; quantity: number; rate: string; sessions?: number | null }
+type PriceItem = Schemas['PriceItemOut']
+
+const fromPrice = (p: PriceItem): Line => ({ description: p.name, detail: p.detail ?? '', quantity: 1, rate: String(p.rate_paise / 100), sessions: p.sessions })
+const isBlank = (l: Line) => !l.description.trim() && !l.detail.trim() && !Number(l.rate)
+
+function usePriceList() {
+  const { clinicId } = useClinic()
+  return useQuery({ queryKey: ['price-list', clinicId], queryFn: () => api<PriceItem[]>('/clinic/price-list', { clinicId }) })
+}
 
 export function NewInvoice() {
   const { clinicId } = useClinic()
@@ -108,7 +122,7 @@ export function NewInvoice() {
         clinicId,
         json: {
           clinic_patient_id: patient!.id,
-          items: lines.filter((l) => l.description.trim()).map((l) => ({ description: l.description, detail: l.detail || null, quantity: l.quantity, rate_paise: Math.round(Number(l.rate || 0) * 100) })),
+          items: lines.filter((l) => l.description.trim()).map((l) => ({ description: l.description, detail: l.detail || null, quantity: l.quantity, rate_paise: Math.round(Number(l.rate || 0) * 100), sessions: l.sessions || null })),
           due_on: dueOn || null,
           notes: notes || null,
           paid_via: paidVia || null,
@@ -119,7 +133,25 @@ export function NewInvoice() {
       navigate(`/clinic/billing/${inv.id}`, { replace: true })
     },
   })
-  const update = (i: number, patch: Partial<Line>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)))
+  const update = (i: number, patch: Partial<Line>) => {
+    setTouched(true)
+    setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)))
+  }
+  const prices = usePriceList()
+  const listed = new Set(prices.data?.map((p) => p.name.trim().toLowerCase()))
+  const [touched, setTouched] = useState(false)
+  // Picking from the list replaces the untouched starter line (and any blank lines), otherwise adds a line.
+  const pick = (id: string) => {
+    const p = prices.data?.find((x) => x.id === id)
+    if (!p) return
+    setLines([...(touched ? lines.filter((l) => !isBlank(l)) : []), fromPrice(p)])
+    setTouched(true)
+  }
+  const saveToList = useMutation({
+    mutationFn: (l: Line) =>
+      api<PriceItem>('/clinic/price-list', { method: 'POST', clinicId, json: { name: l.description.trim(), detail: l.detail.trim() || null, rate_paise: Math.round(Number(l.rate || 0) * 100), sessions: l.sessions || null } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['price-list'] }),
+  })
 
   return (
     <div className="max-w-3xl">
@@ -146,7 +178,17 @@ export function NewInvoice() {
       </section>
 
       <section className="mt-8">
-        <h2 className="eyebrow mb-2">Items</h2>
+        <div className="mb-2 flex flex-wrap items-end justify-between gap-3">
+          <h2 className="eyebrow">Items</h2>
+          {prices.data && prices.data.length > 0 ? (
+            <Select value="" onChange={(e) => pick(e.target.value)} className="!h-10 sm:!w-80" aria-label="Add from price list">
+              <option value="">Add from price list…</option>
+              {prices.data.map((p) => <option key={p.id} value={p.id}>{p.name}{p.sessions ? ` (${p.sessions} sessions)` : ''} · {rupees(p.rate_paise)}</option>)}
+            </Select>
+          ) : prices.data && (
+            <Link to="/clinic/billing/prices" className="eyebrow !text-ink hover:underline">Set up a price list →</Link>
+          )}
+        </div>
         <div className="space-y-2">
           {lines.map((l, i) => (
             <div key={i} className="grid gap-2 sm:grid-cols-[2fr_1.4fr_70px_110px_auto]">
@@ -154,11 +196,23 @@ export function NewInvoice() {
               <Input value={l.detail} onChange={(e) => update(i, { detail: e.target.value })} placeholder="Detail (optional)" className="!h-10" aria-label="Detail" />
               <Input type="number" min={1} value={l.quantity} onChange={(e) => update(i, { quantity: Math.max(1, Number(e.target.value) || 1) })} className="!h-10" aria-label="Quantity" />
               <Input type="number" min={0} step={50} value={l.rate} onChange={(e) => update(i, { rate: e.target.value })} placeholder="₹ rate" className="!h-10" aria-label="Rate" />
-              <button onClick={() => setLines(lines.filter((_, j) => j !== i))} className="px-2 text-muted hover:text-danger" aria-label="Remove">✕</button>
+              {l.sessions ? (
+                <p className="text-[12.5px] text-muted sm:col-span-5 sm:-mt-1">
+                  Package · {l.sessions * l.quantity} sessions, tracked on the patient’s file{' '}
+                  <button type="button" className="underline hover:text-ink" onClick={() => update(i, { sessions: null })}>Don’t track</button>
+                </p>
+              ) : null}
+              <div className="flex items-center gap-1 sm:row-start-1 sm:col-start-5">
+                {prices.data && l.description.trim() && Number(l.rate) > 0 && !listed.has(l.description.trim().toLowerCase()) && (
+                  <button onClick={() => saveToList.mutate(l)} disabled={saveToList.isPending} className="eyebrow px-1 !text-ink hover:underline" title="Save this item to the price list for next time">Save</button>
+                )}
+                <button onClick={() => { setTouched(true); setLines(lines.filter((_, j) => j !== i)) }} className="px-2 text-muted hover:text-danger" aria-label="Remove">✕</button>
+              </div>
             </div>
           ))}
         </div>
-        <button onClick={() => setLines([...lines, { description: '', detail: '', quantity: 1, rate: '' }])} className="eyebrow mt-3 !text-ink hover:underline">+ Add item</button>
+        {saveToList.error && <div className="mt-2"><Alert>{(saveToList.error as Error).message}</Alert></div>}
+        <button onClick={() => { setTouched(true); setLines([...lines, { description: '', detail: '', quantity: 1, rate: '' }]) }} className="eyebrow mt-3 !text-ink hover:underline">+ Add item</button>
         <p className="mt-4 text-right text-[18px] font-bold tabular-nums">Total {rupees(total)}</p>
         <p className="text-right text-[12px] text-muted">GST exempt · healthcare services</p>
       </section>
@@ -218,6 +272,83 @@ export function InvoiceView() {
       </div>
       {act.error && <div className="mb-4 print:hidden"><Alert>{(act.error as Error).message}</Alert></div>}
       <InvoiceDocument inv={v} />
+    </div>
+  )
+}
+
+/** The owner's saved services and packages, offered as a dropdown when creating an invoice. */
+export function PriceList() {
+  const { clinicId } = useClinic()
+  const qc = useQueryClient()
+  const prices = usePriceList()
+  const [editing, setEditing] = useState<string | null>(null) // an item id, or 'new'
+  const [draft, setDraft] = useState({ name: '', detail: '', rate: '', sessions: '' })
+  const save = useMutation({
+    mutationFn: () => {
+      const json = { name: draft.name.trim(), detail: draft.detail.trim() || null, rate_paise: Math.round(Number(draft.rate || 0) * 100), sessions: Number(draft.sessions) > 0 ? Math.round(Number(draft.sessions)) : null }
+      return editing === 'new'
+        ? api<PriceItem>('/clinic/price-list', { method: 'POST', clinicId, json })
+        : api<PriceItem>(`/clinic/price-list/${editing}`, { method: 'PUT', clinicId, json })
+    },
+    onSuccess: () => {
+      setEditing(null)
+      void qc.invalidateQueries({ queryKey: ['price-list'] })
+    },
+  })
+  const remove = useMutation({
+    mutationFn: (id: string) => api(`/clinic/price-list/${id}`, { method: 'DELETE', clinicId }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['price-list'] }),
+  })
+  const open = (p?: PriceItem) => {
+    save.reset()
+    setEditing(p?.id ?? 'new')
+    setDraft(p ? { name: p.name, detail: p.detail ?? '', rate: String(p.rate_paise / 100), sessions: p.sessions ? String(p.sessions) : '' } : { name: '', detail: '', rate: '', sessions: '' })
+  }
+  const form = (
+    <div className="grid gap-2 py-3 sm:grid-cols-[2fr_1.4fr_110px_110px_auto]">
+      <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="Name, e.g. Package · 10 sessions" className="!h-10" aria-label="Name" autoFocus />
+      <Input value={draft.detail} onChange={(e) => setDraft({ ...draft, detail: e.target.value })} placeholder="Detail (optional)" className="!h-10" aria-label="Detail" />
+      <Input type="number" min={0} step={50} value={draft.rate} onChange={(e) => setDraft({ ...draft, rate: e.target.value })} placeholder="₹ price" className="!h-10" aria-label="Price" />
+      <Input type="number" min={1} max={200} value={draft.sessions} onChange={(e) => setDraft({ ...draft, sessions: e.target.value })} placeholder="Sessions" title="For a package: how many sessions it includes" className="!h-10" aria-label="Sessions in package" />
+      <div className="flex gap-2">
+        <Button className="!h-10" onClick={() => save.mutate()} loading={save.isPending} disabled={!draft.name.trim() || !(Number(draft.rate) > 0)}>Save</Button>
+        <Button variant="ghost" className="!h-10" onClick={() => setEditing(null)}>Cancel</Button>
+      </div>
+      {save.error && <div className="sm:col-span-5"><Alert>{(save.error as Error).message}</Alert></div>}
+    </div>
+  )
+
+  return (
+    <div className="max-w-3xl">
+      <Link to="/clinic/billing" className="eyebrow hover:underline">← Billing</Link>
+      <h1 className="mt-4 text-[26px] font-bold tracking-[-0.02em]">Price list</h1>
+      <p className="mt-1 text-[14px] text-muted">
+        Sessions and packages you bill often. Pick them from a dropdown when creating an invoice. Give a package its number of sessions, and each patient who buys it gets a session counter on their file. Changing a price here doesn't change invoices already made.
+      </p>
+      {prices.isLoading ? <Loader /> : (
+        <ul className="mt-6 divide-y divide-line border-y border-line">
+          {prices.data?.map((p) => (
+            <li key={p.id}>
+              {editing === p.id ? form : (
+                <div className="flex flex-wrap items-center gap-3 py-3 text-[14px]">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold">{p.name}</p>
+                    {(p.detail || p.sessions) && <p className="text-muted">{[p.sessions && `${p.sessions} sessions, tracked per patient`, p.detail].filter(Boolean).join(' · ')}</p>}
+                  </div>
+                  <span className="tabular-nums">{rupees(p.rate_paise)}</span>
+                  <button onClick={() => open(p)} className="eyebrow !text-ink hover:underline">Edit</button>
+                  <button onClick={() => window.confirm(`Remove ${p.name} from the price list?`) && remove.mutate(p.id)} className="eyebrow hover:!text-danger">Remove</button>
+                </div>
+              )}
+            </li>
+          ))}
+          {editing === 'new' ? <li>{form}</li> : prices.data?.length === 0 && (
+            <li className="py-8 text-center text-[14px] text-muted">Nothing here yet. Add your session fee and packages, e.g. “Package · 10 sessions”.</li>
+          )}
+        </ul>
+      )}
+      {(prices.error || remove.error) && <div className="mt-3"><Alert>{((prices.error || remove.error) as Error).message}</Alert></div>}
+      {editing !== 'new' && <button onClick={() => open()} className="eyebrow mt-4 !text-ink hover:underline">+ Add item</button>}
     </div>
   )
 }

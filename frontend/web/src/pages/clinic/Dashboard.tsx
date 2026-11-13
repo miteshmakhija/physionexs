@@ -19,7 +19,7 @@ function greeting(d = new Date()) {
 
 export default function Dashboard() {
   const { me } = useAuth()
-  const { clinicId, isOwner, role, twinPilot } = useClinic()
+  const { clinicId, isOwner, isClinician, twinPilot } = useClinic()
   const [branchId, setBranchId] = useState('')
   const q = useQuery({
     queryKey: ['dashboard', branchId],
@@ -50,7 +50,7 @@ export default function Dashboard() {
       />
       {!d ? <Loader /> : (
         <div className={cx('space-y-8 transition-opacity', q.isFetching && 'opacity-70')}>
-          {twinPilot && <FlagsCard clinicId={clinicId} canWrite={isOwner || role === 'physio'} />}
+          {twinPilot && <FlagsCard clinicId={clinicId} canWrite={isClinician} />}
           {isOwner && d.subscription?.due_soon && <SubscriptionBanner sub={d.subscription} clinicId={clinicId} />}
 
           <div className={cx('grid gap-3 sm:grid-cols-2', isOwner ? 'lg:grid-cols-5' : 'lg:grid-cols-4')}>
@@ -165,17 +165,25 @@ function SubscriptionBanner({ sub, clinicId }: { sub: Schemas['SubscriptionOut']
 }
 
 function CheckIn({ clinicId }: { clinicId: string }) {
-  const [done, setDone] = useState<string | null>(null)
-  const check = useMutation({
-    mutationFn: () => api<Schemas['StaffOut']>('/clinic/attendance/check-in', { method: 'POST', clinicId }),
-    onSuccess: (s) => setDone(s.check_in?.slice(0, 5) ?? 'now'),
-    onError: (e) => {
-      const m = /at (\d{2}:\d{2})/.exec((e as Error).message)
-      if (m) setDone(m[1])
-    },
+  const qc = useQueryClient()
+  const me = useQuery({ queryKey: ['attendance-me', clinicId], queryFn: () => api<Schemas['StaffOut']>('/clinic/attendance/me', { clinicId }) })
+  const act = useMutation({
+    mutationFn: (what: 'check-in' | 'check-out') => api<Schemas['StaffOut']>(`/clinic/attendance/${what}`, { method: 'POST', clinicId }),
+    onSuccess: (s) => qc.setQueryData(['attendance-me', clinicId], s),
+    onError: () => void me.refetch(),
   })
-  if (done) return <span className="text-[13px] text-muted">Checked in · {done}</span>
-  return <Button variant="secondary" onClick={() => check.mutate()} loading={check.isPending}>Check in</Button>
+  if (!me.data) return null
+  const { check_in: inAt, check_out: outAt } = me.data
+  if (inAt && outAt) return <span className="text-[13px] text-muted">Today · {inAt.slice(0, 5)}–{outAt.slice(0, 5)}</span>
+  if (inAt) {
+    return (
+      <span className="flex items-center gap-3 text-[13px] text-muted">
+        In · {inAt.slice(0, 5)}
+        <Button variant="secondary" onClick={() => act.mutate('check-out')} loading={act.isPending}>Check out</Button>
+      </span>
+    )
+  }
+  return <Button variant="secondary" onClick={() => act.mutate('check-in')} loading={act.isPending}>Check in</Button>
 }
 
 /** Active flags from the recovery-twin rules. "Act" flags (red flags, high pain, knee bend dropping) come first. */

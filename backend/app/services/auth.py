@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.deps import can_treat
 from app.core.security import create_access_token, new_refresh_token
 from app.models.clinic import Clinic, ClinicMember, PhysioProfile
 from app.models.patient import Patient
@@ -37,7 +38,7 @@ def build_me(db: Session, user: User) -> MeOut:
         patient_id=patient_id,
         physio_verification=verification,
         memberships=[
-            MembershipOut(clinic_id=m.clinic_id, clinic_name=name, role=m.role, branch_id=m.branch_id, twin_pilot=pilot,
+            MembershipOut(clinic_id=m.clinic_id, clinic_name=name, role=m.role, branch_id=m.branch_id, can_treat=can_treat(m), twin_pilot=pilot,
                           ai_assist=bool(ai and get_settings().openai_api_key)) for m, name, pilot, ai in rows
         ],
     )

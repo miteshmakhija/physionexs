@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import Float, and_, cast, func, literal, or_, select
+from sqlalchemy import Float, and_, any_, cast, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import distinct_on
 
 from app.core.deps import DB
@@ -87,7 +87,7 @@ def search(
     if min_rating is not None:
         conditions.append(PhysioProfile.rating_avg >= min_rating)
     if speciality:
-        conditions.append(PhysioProfile.specializations.any(speciality))
+        conditions.append(literal(speciality) == any_(PhysioProfile.specializations))
     if geo and radius_km:
         conditions.append(distance <= radius_km)
 

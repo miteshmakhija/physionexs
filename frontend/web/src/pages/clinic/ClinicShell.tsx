@@ -6,7 +6,8 @@ export default function ClinicShell() {
   const { me } = useAuth()
   const membership = me?.memberships[0]
   const isOwner = membership?.role === 'owner'
-  const isClinician = isOwner || membership?.role === 'physio'
+  const isClinician = isOwner || membership?.role === 'physio' // has a physio profile and hours
+  const canTreat = membership?.can_treat ?? isClinician
   const twinPilot = membership?.twin_pilot ?? false
 
   const sections: NavSection[] = [
@@ -18,7 +19,7 @@ export default function ClinicShell() {
         { to: '/clinic/patients', label: 'Patients' },
         ...(twinPilot ? [{ to: '/clinic/flags', label: 'Flags' }] : []),
         ...(isClinician ? [{ to: '/clinic/hours', label: 'Profile & hours' }] : []),
-        ...(isClinician && twinPilot ? [{ to: '/clinic/validation', label: 'Camera validation' }] : []),
+        ...(canTreat && twinPilot ? [{ to: '/clinic/validation', label: 'Camera validation' }] : []),
         ...(isOwner
           ? [
               { to: '/clinic/billing', label: 'Billing' },

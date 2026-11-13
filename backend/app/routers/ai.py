@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from app.core.config import get_settings
-from app.core.deps import DB, CurrentUser, require_clinic_member
+from app.core.deps import DB, CurrentUser, require_clinic_member, require_clinician
 from app.models.clinic import Clinic, ClinicMember, MembershipRole
 from app.models.patient import ClinicPatient
 from app.models.twin import TwinFlag
@@ -18,7 +18,7 @@ from app.services.twin_rules import active_plan_for, local_today
 router = APIRouter(prefix="/clinic/ai", tags=["ai"])
 
 
-def _ai_clinician(member: Annotated[ClinicMember, Depends(require_clinic_member(MembershipRole.OWNER, MembershipRole.PHYSIO))], db: DB) -> ClinicMember:
+def _ai_clinician(member: Annotated[ClinicMember, Depends(require_clinician())], db: DB) -> ClinicMember:
     clinic = db.get(Clinic, member.clinic_id)
     if not (clinic.twin_pilot and clinic.ai_assist):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "AI assist isn't switched on for this clinic")

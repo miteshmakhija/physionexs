@@ -2,7 +2,7 @@ import uuid
 from datetime import date, datetime
 from enum import StrEnum
 
-from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -81,3 +81,40 @@ class InvoiceItem(UUIDPk, Base):
     quantity: Mapped[int] = mapped_column(Integer, default=1)
     rate_paise: Mapped[int] = mapped_column(Integer)
     amount_paise: Mapped[int] = mapped_column(Integer)
+    sessions: Mapped[int | None] = mapped_column(Integer)  # a package: sessions included per unit
+
+
+class PriceItem(UUIDPk, Timestamps, Base):
+    """A clinic's saved service or package, picked from a list when billing. Invoices copy it, so editing never changes past bills."""
+
+    __tablename__ = "price_items"
+
+    clinic_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("clinics.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    detail: Mapped[str | None] = mapped_column(String(200))  # e.g. "10 sessions · valid 30 days"
+    rate_paise: Mapped[int] = mapped_column(Integer)
+    sessions: Mapped[int | None] = mapped_column(Integer)  # set for a package, e.g. 10
+
+
+class PatientPackage(UUIDPk, Timestamps, Base):
+    """Sessions a patient bought as a package (created from an invoice line); the desk marks each session used."""
+
+    __tablename__ = "patient_packages"
+
+    clinic_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("clinics.id", ondelete="CASCADE"), index=True)
+    clinic_patient_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("clinic_patients.id", ondelete="CASCADE"), index=True)
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("invoices.id", ondelete="SET NULL"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    sessions_total: Mapped[int] = mapped_column(Integer)
+    is_void: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # its invoice was voided
+
+
+class PackageSession(UUIDPk, Base):
+    """One session used from a package."""
+
+    __tablename__ = "package_sessions"
+
+    package_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("patient_packages.id", ondelete="CASCADE"), index=True)
+    used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    recorded_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
+    note: Mapped[str | None] = mapped_column(String(200))

@@ -33,11 +33,11 @@ type Setup = { code: (typeof MEASURES)[number]['code']; side: Side; posture: (ty
 
 export default function CameraMeasure() {
   const { id } = useParams()
-  const { clinicId, isOwner, role } = useClinic()
+  const { clinicId, isClinician } = useClinic()
   const file = useQuery({ queryKey: ['patient-file', id], queryFn: () => api<Schemas['PatientFileOut']>(`/clinic/patients/${id}`, { clinicId }) })
   if (file.isLoading) return <Loader />
   if (!file.data) return <Alert>Patient not found.</Alert>
-  if (!(isOwner || role === 'physio')) return <Alert>Only physiotherapists can take measurements.</Alert>
+  if (!isClinician) return <Alert>Only physiotherapists, or staff with clinical access, can take measurements.</Alert>
   return <Measure patient={file.data} clinicId={clinicId} />
 }
 

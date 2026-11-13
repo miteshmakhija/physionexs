@@ -8,7 +8,7 @@ export function useClinic() {
     clinicId: membership?.clinic_id ?? '',
     clinicName: membership?.clinic_name ?? '',
     isOwner: membership?.role === 'owner',
-    // Clinical notes and prescribing are for physiotherapists; staff can view and run the queue.
-    isClinician: membership?.role === 'owner' || membership?.role === 'physio',
+    // Clinical notes are for physiotherapists and staff the owner gave clinical access; others view and run the queue.
+    isClinician: membership?.can_treat ?? (membership?.role === 'owner' || membership?.role === 'physio'),
   }
 }

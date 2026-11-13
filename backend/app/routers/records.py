@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.core.deps import DB, CurrentUser, require_clinic_member
+from app.core.deps import DB, CurrentUser, require_clinic_member, require_clinician
 from app.models.clinic import Branch, Clinic, ClinicMember, MembershipRole, PhysioProfile
 from app.models.clinical import (
     CarePlan,
@@ -66,7 +66,7 @@ router = APIRouter(prefix="/clinic", tags=["records"])
 
 Member = Annotated[ClinicMember, Depends(require_clinic_member())]
 # Clinical records are written by physiotherapists; staff can read and register patients.
-Clinician = Annotated[ClinicMember, Depends(require_clinic_member(MembershipRole.OWNER, MembershipRole.PHYSIO))]
+Clinician = Annotated[ClinicMember, Depends(require_clinician())]
 
 
 def _adherence_7d(db: Session, cp: ClinicPatient) -> int | None:
@@ -423,6 +423,9 @@ def issue_prescription(plan_id: uuid.UUID, member: Clinician, user: CurrentUser,
     branch = db.scalar(select(Branch).where(Branch.clinic_id == clinic.id).order_by(Branch.created_at).limit(1))
     physio = db.get(User, user.id)
     profile = db.scalar(select(PhysioProfile).where(PhysioProfile.user_id == user.id))
+    if member.role == MembershipRole.STAFF and profile is None:
+        # Clinical access lets staff work on the record, but a prescription carries a registered physio's name.
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Prescriptions are issued by a physiotherapist with a council registration number")
     out = plan_out(db, plan)
     # Clinical findings come from the latest signed note only; drafts are never printed.
     latest = db.scalar(select(Consultation).where(Consultation.clinic_patient_id == cp.id, Consultation.signed_at.is_not(None))

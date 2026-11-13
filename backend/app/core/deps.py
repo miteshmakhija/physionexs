@@ -73,6 +73,23 @@ def require_clinic_member(*roles: MembershipRole) -> Callable[..., ClinicMember]
     return dependency
 
 
+def can_treat(member: ClinicMember) -> bool:
+    """Physiotherapists and the owner work on patient records; so can staff the owner gives clinical access."""
+    return member.role in (MembershipRole.OWNER, MembershipRole.PHYSIO) or member.clinical_access
+
+
+def require_clinician() -> Callable[..., ClinicMember]:
+    """A clinic member who may write patient records (see `can_treat`)."""
+    base = require_clinic_member()
+
+    def dependency(member: Annotated[ClinicMember, Depends(base)]) -> ClinicMember:
+        if not can_treat(member):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Ask the clinic owner for clinical access to do this")
+        return member
+
+    return dependency
+
+
 def require_admin(user: CurrentUser) -> User:
     """Super Admin, with two-factor authentication enabled (enforced outside development)."""
     from app.core.config import get_settings

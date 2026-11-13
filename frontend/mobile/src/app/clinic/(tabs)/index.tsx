@@ -1,6 +1,5 @@
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { router } from 'expo-router'
-import { useState } from 'react'
 import { Pressable, RefreshControl, ScrollView, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
@@ -15,15 +14,18 @@ export default function ClinicHome() {
   const { me, logout } = useSession()
   const { clinicId, clinicName, isOwner } = useClinic()
   const q = useQuery({ queryKey: ['dashboard', ''], queryFn: () => api<Schemas['DashboardOut']>('/clinic/dashboard', { clinicId }), refetchInterval: 60_000 })
-  const [checkedIn, setCheckedIn] = useState<string | null>(null)
-  const checkIn = useMutation({
-    mutationFn: () => api<Schemas['StaffOut']>('/clinic/attendance/check-in', { method: 'POST', clinicId }),
-    onSuccess: (s) => setCheckedIn(s.check_in?.slice(0, 5) ?? 'now'),
+  const qc = useQueryClient()
+  // Today's attendance, so the button shows check in, check out, or the day's times.
+  const att = useQuery({ queryKey: ['attendance-me', clinicId], queryFn: () => api<Schemas['StaffOut']>('/clinic/attendance/me', { clinicId }) })
+  const attend = useMutation({
+    mutationFn: (what: 'check-in' | 'check-out') => api<Schemas['StaffOut']>(`/clinic/attendance/${what}`, { method: 'POST', clinicId }),
+    onSuccess: (s) => qc.setQueryData(['attendance-me', clinicId], s),
     onError: (e) => {
-      const m = e instanceof ApiError ? /at (\d{2}:\d{2})/.exec(e.message) : null
-      if (m) setCheckedIn(m[1])
+      if (e instanceof ApiError && e.status === 409) void att.refetch()
     },
   })
+  const inAt = att.data?.check_in?.slice(0, 5)
+  const outAt = att.data?.check_out?.slice(0, 5)
   if (!me) return null
   const d = q.data
 
@@ -38,7 +40,16 @@ export default function ClinicHome() {
             <Text variant="heading">{me.full_name}</Text>
             <Text variant="caption">{clinicName} · {isOwner ? 'Doctor-Admin' : 'Team'}</Text>
           </View>
-          {checkedIn ? <Text variant="caption">In · {checkedIn}</Text> : <Button variant="ghost" title="Check in" onPress={() => checkIn.mutate()} loading={checkIn.isPending} />}
+          {!att.data ? null : inAt && outAt ? (
+            <Text variant="caption">{inAt}–{outAt}</Text>
+          ) : inAt ? (
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text variant="caption">In · {inAt}</Text>
+              <Button variant="ghost" title="Check out" onPress={() => attend.mutate('check-out')} loading={attend.isPending} />
+            </View>
+          ) : (
+            <Button variant="ghost" title="Check in" onPress={() => attend.mutate('check-in')} loading={attend.isPending} />
+          )}
         </View>
 
         {me.physio_verification === 'pending' && (

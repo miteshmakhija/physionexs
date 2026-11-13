@@ -9,7 +9,7 @@ import { AuditLogPage, RecordsPage, SettingsPage } from '@/pages/admin/Manage'
 import { AdminAnalytics, AdminDashboard, AdminSubscriptions } from '@/pages/admin/Platform'
 import Security from '@/pages/Security'
 import Analytics from '@/pages/clinic/Analytics'
-import { BillingList, InvoiceView, NewInvoice } from '@/pages/clinic/Billing'
+import { BillingList, InvoiceView, NewInvoice, PriceList } from '@/pages/clinic/Billing'
 import CameraMeasure from '@/pages/clinic/CameraMeasure'
 import CarePlanForm from '@/pages/clinic/CarePlanForm'
 import ClinicProfile from '@/pages/clinic/ClinicProfile'
@@ -99,6 +99,7 @@ const router = createBrowserRouter([
       { path: 'prescriptions/:id', element: <PrescriptionView /> },
       { path: 'billing', element: <BillingList /> },
       { path: 'billing/new', element: <NewInvoice /> },
+      { path: 'billing/prices', element: <PriceList /> },
       { path: 'billing/:id', element: <InvoiceView /> },
       { path: 'analytics', element: <Analytics /> },
       { path: 'profile', element: <ClinicProfile /> },

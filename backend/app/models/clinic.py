@@ -82,6 +82,8 @@ class ClinicMember(UUIDPk, Timestamps, Base):
     monthly_salary_paise: Mapped[int | None] = mapped_column(Integer)
     joined_on: Mapped[date | None] = mapped_column(Date)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Staff the owner lets work on patient records like a physio (notes, plans, exercises, tests).
+    clinical_access: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
 
 class VerificationStatus(StrEnum):

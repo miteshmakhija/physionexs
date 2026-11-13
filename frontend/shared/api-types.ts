@@ -2111,6 +2111,99 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/clinic/price-list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Prices */
+        get: operations["list_prices_clinic_price_list_get"];
+        put?: never;
+        /** Add Price */
+        post: operations["add_price_clinic_price_list_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinic/price-list/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Price */
+        put: operations["update_price_clinic_price_list__item_id__put"];
+        post?: never;
+        /**
+         * Delete Price
+         * @description Remove from the list. Past invoices keep their own copy of the line.
+         */
+        delete: operations["delete_price_clinic_price_list__item_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinic/packages/patient/{cp_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Patient Packages */
+        get: operations["patient_packages_clinic_packages_patient__cp_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinic/packages/{package_id}/use": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Use Session */
+        post: operations["use_session_clinic_packages__package_id__use_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinic/packages/{package_id}/uses/{use_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Undo Session
+         * @description Undo a session marked by mistake.
+         */
+        delete: operations["undo_session_clinic_packages__package_id__uses__use_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/clinic/dashboard": {
         parameters: {
             query?: never;
@@ -2328,6 +2421,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/clinic/attendance/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Attendance
+         * @description The signed-in member's attendance today, so the check-in button shows where they are.
+         */
+        get: operations["my_attendance_clinic_attendance_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/clinic/attendance/check-in": {
         parameters: {
             query?: never;
@@ -2342,6 +2455,26 @@ export interface paths {
          * @description A team member checks themselves in (from the practice console or the app).
          */
         post: operations["check_in_clinic_attendance_check_in_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinic/attendance/check-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Out
+         * @description A team member checks themselves out at the end of the day.
+         */
+        post: operations["check_out_clinic_attendance_check_out_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3938,6 +4071,8 @@ export interface components {
             quantity: number;
             /** Rate Paise */
             rate_paise: number;
+            /** Sessions */
+            sessions?: number | null;
         };
         /** InvoiceLineOut */
         InvoiceLineOut: {
@@ -3952,6 +4087,8 @@ export interface components {
             quantity: number;
             /** Rate Paise */
             rate_paise: number;
+            /** Sessions */
+            sessions?: number | null;
             /** Amount Paise */
             amount_paise: number;
         };
@@ -4290,6 +4427,11 @@ export interface components {
             /** Branch Id */
             branch_id: string | null;
             /**
+             * Can Treat
+             * @default false
+             */
+            can_treat: boolean;
+            /**
              * Twin Pilot
              * @default false
              */
@@ -4408,6 +4550,56 @@ export interface components {
              * @enum {string}
              */
             intent: "patient" | "staff";
+        };
+        /** PackageOut */
+        PackageOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Sessions Total */
+            sessions_total: number;
+            /** Sessions Used */
+            sessions_used: number;
+            /** Invoice Id */
+            invoice_id: string | null;
+            /** Invoice Number */
+            invoice_number: string | null;
+            invoice_status: components["schemas"]["InvoiceStatus"] | null;
+            /** Is Void */
+            is_void: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Uses */
+            uses: components["schemas"]["PackageUseOut"][];
+        };
+        /** PackageUseIn */
+        PackageUseIn: {
+            /** Note */
+            note?: string | null;
+        };
+        /** PackageUseOut */
+        PackageUseOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Used At
+             * Format: date-time
+             */
+            used_at: string;
+            /** By */
+            by: string | null;
+            /** Note */
+            note: string | null;
         };
         /** PatientFileOut */
         PatientFileOut: {
@@ -4932,6 +5124,33 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** PriceItemIn */
+        PriceItemIn: {
+            /** Name */
+            name: string;
+            /** Detail */
+            detail?: string | null;
+            /** Rate Paise */
+            rate_paise: number;
+            /** Sessions */
+            sessions?: number | null;
+        };
+        /** PriceItemOut */
+        PriceItemOut: {
+            /** Name */
+            name: string;
+            /** Detail */
+            detail?: string | null;
+            /** Rate Paise */
+            rate_paise: number;
+            /** Sessions */
+            sessions?: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+        };
         /** ProgressDay */
         ProgressDay: {
             /**
@@ -5346,6 +5565,11 @@ export interface components {
             employee_code?: string | null;
             /** Registration No */
             registration_no?: string | null;
+            /**
+             * Clinical Access
+             * @default false
+             */
+            clinical_access: boolean;
         };
         /** StaffOut */
         StaffOut: {
@@ -5382,9 +5606,16 @@ export interface components {
             joined_on: string | null;
             /** Is Active */
             is_active: boolean;
+            /**
+             * Clinical Access
+             * @default false
+             */
+            clinical_access: boolean;
             today: components["schemas"]["AttendanceStatus"] | null;
             /** Check In */
             check_in: string | null;
+            /** Check Out */
+            check_out?: string | null;
         };
         /** StaffUpdate */
         StaffUpdate: {
@@ -5410,6 +5641,8 @@ export interface components {
             employee_code?: string | null;
             /** Is Active */
             is_active?: boolean | null;
+            /** Clinical Access */
+            clinical_access?: boolean | null;
         };
         /** SubscriptionKpis */
         SubscriptionKpis: {
@@ -10102,6 +10335,244 @@ export interface operations {
             };
         };
     };
+    list_prices_clinic_price_list_get: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Clinic-Id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceItemOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_price_clinic_price_list_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Clinic-Id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PriceItemIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceItemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_price_clinic_price_list__item_id__put: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Clinic-Id": string;
+            };
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PriceItemIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceItemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_price_clinic_price_list__item_id__delete: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Clinic-Id": string;
+            };
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patient_packages_clinic_packages_patient__cp_id__get: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Clinic-Id": string;
+            };
+            path: {
+                cp_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    use_session_clinic_packages__package_id__use_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Clinic-Id": string;
+            };
+            path: {
+                package_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PackageUseIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_session_clinic_packages__package_id__uses__use_id__delete: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Clinic-Id": string;
+            };
+            path: {
+                package_id: string;
+                use_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PackageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     dashboard_clinic_dashboard_get: {
         parameters: {
             query?: {
@@ -10644,7 +11115,69 @@ export interface operations {
             };
         };
     };
+    my_attendance_clinic_attendance_me_get: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Clinic-Id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     check_in_clinic_attendance_check_in_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Clinic-Id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_out_clinic_attendance_check_out_post: {
         parameters: {
             query?: never;
             header: {

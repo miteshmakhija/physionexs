@@ -14,8 +14,7 @@ type Plan = Schemas['CarePlanOut']
 
 export default function PatientFile() {
   const { id } = useParams()
-  const { clinicId, isOwner, role, twinPilot } = useClinic()
-  const canWrite = isOwner || role === 'physio'
+  const { clinicId, isClinician: canWrite, twinPilot } = useClinic()
   const q = useQuery({ queryKey: ['patient-file', id], queryFn: () => api<File>(`/clinic/patients/${id}`, { clinicId }) })
   const rx = useQuery({ queryKey: ['patient-rx', id], queryFn: () => api<Schemas['PrescriptionOut'][]>(`/clinic/patients/${id}/prescriptions`, { clinicId }) })
   const invoices = useQuery({ queryKey: ['patient-invoices', id], queryFn: () => api<Schemas['InvoiceListItem'][]>(`/clinic/invoices/patient/${id}`, { clinicId }) })
@@ -114,6 +113,8 @@ export default function PatientFile() {
           </ul>
         )}
       </Section>
+
+      <Packages cpId={p.id} clinicId={clinicId} />
 
       <Section title="Invoices">
         {!invoices.data?.length ? (
@@ -329,5 +330,67 @@ function Info({ label, value }: { label: string; value: string }) {
       <dt className="text-[12.5px] text-muted">{label}</dt>
       <dd className="mt-0.5 whitespace-pre-line">{value}</dd>
     </div>
+  )
+}
+
+type Package = Schemas['PackageOut']
+
+/** Packages the patient paid for up front; the desk marks each session used. */
+function Packages({ cpId, clinicId }: { cpId: string; clinicId: string }) {
+  const qc = useQueryClient()
+  const q = useQuery({ queryKey: ['packages', cpId], queryFn: () => api<Package[]>(`/clinic/packages/patient/${cpId}`, { clinicId }) })
+  const [open, setOpen] = useState<string | null>(null)
+  const done = (pkg: Package) => qc.setQueryData<Package[]>(['packages', cpId], (old) => old?.map((x) => (x.id === pkg.id ? pkg : x)))
+  const use = useMutation({ mutationFn: (id: string) => api<Package>(`/clinic/packages/${id}/use`, { method: 'POST', clinicId, json: {} }), onSuccess: done })
+  const undo = useMutation({ mutationFn: ({ id, useId }: { id: string; useId: string }) => api<Package>(`/clinic/packages/${id}/uses/${useId}`, { method: 'DELETE', clinicId }), onSuccess: done })
+  if (!q.data?.length) return null
+  return (
+    <Section title="Packages">
+      {(use.error || undo.error) && <div className="mb-3"><Alert>{((use.error || undo.error) as Error).message}</Alert></div>}
+      <ul className="divide-y divide-line">
+        {q.data.map((k) => {
+          const left = k.sessions_total - k.sessions_used
+          return (
+            <li key={k.id} className="py-3 text-[14px]">
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">{k.name}{k.is_void && <span className="eyebrow ml-2">Void</span>}</p>
+                  <p className="text-muted">
+                    {k.invoice_id ? <Link to={`/clinic/billing/${k.invoice_id}`} className="hover:underline">{k.invoice_number}</Link> : 'No invoice'}
+                    {k.invoice_status === 'due' && ' · payment due'} · {shortDate(k.created_at)}
+                  </p>
+                </div>
+                <div className="w-40">
+                  <p className="text-right font-semibold tabular-nums">{k.sessions_used} of {k.sessions_total} used</p>
+                  <div className="mt-1 h-1.5 bg-line" aria-hidden><div className="h-full bg-ink" style={{ width: `${(100 * k.sessions_used) / k.sessions_total}%` }} /></div>
+                </div>
+                {!k.is_void && left > 0 && (
+                  <Button variant="secondary" loading={use.isPending && use.variables === k.id} onClick={() => use.mutate(k.id)}>Mark session used</Button>
+                )}
+                {!k.is_void && left === 0 && <span className="eyebrow">Completed</span>}
+              </div>
+              {k.uses.length > 0 && (
+                <button className="eyebrow mt-2 !text-ink hover:underline" onClick={() => setOpen(open === k.id ? null : k.id)}>
+                  {open === k.id ? 'Hide' : 'Show'} sessions
+                </button>
+              )}
+              {open === k.id && (
+                <ol className="mt-2 space-y-1 text-[13px] text-ink-2">
+                  {k.uses.map((u, i) => (
+                    <li key={u.id} className="flex flex-wrap gap-2">
+                      <span className="w-6 tabular-nums text-muted">{i + 1}.</span>
+                      <span>{dayLabel(u.used_at)}</span>
+                      {u.by && <span className="text-muted">· {u.by}</span>}
+                      {u.note && <span className="text-muted">· {u.note}</span>}
+                      <button className="ml-auto text-muted hover:text-danger" onClick={() => window.confirm('Undo this session?') && undo.mutate({ id: k.id, useId: u.id })}>Undo</button>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </Section>
   )
 }

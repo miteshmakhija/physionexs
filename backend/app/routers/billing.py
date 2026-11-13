@@ -10,10 +10,11 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.deps import DB, CurrentUser, require_clinic_member
-from app.models.billing import Invoice, InvoiceItem, InvoiceStatus, Payment, PaymentStatus
+from app.models.billing import Invoice, InvoiceItem, InvoiceStatus, PackageSession, PatientPackage, Payment, PaymentStatus, PriceItem
 from app.models.clinic import Branch, Clinic, ClinicMember, MembershipRole
 from app.models.patient import ClinicPatient, Patient
-from app.schemas.business import BillingSummary, InvoiceIn, InvoiceLineOut, InvoiceListItem, InvoiceOut, InvoicePage, PayIn
+from app.models.user import User
+from app.schemas.business import BillingSummary, InvoiceIn, InvoiceLineOut, InvoiceListItem, InvoiceOut, InvoicePage, PackageOut, PackageUseIn, PackageUseOut, PayIn, PriceItemIn, PriceItemOut
 from app.services import audit
 from app.services.billing import Line, create_invoice, mark_paid
 from app.services.clinical import age_of, clinic_patient_or_404
@@ -139,6 +140,8 @@ def void_invoice(invoice_id: uuid.UUID, member: Owner, user: CurrentUser, db: DB
     if inv.appointment_id:
         raise HTTPException(status.HTTP_409_CONFLICT, "App booking invoices are voided by cancelling the appointment")
     inv.status = InvoiceStatus.VOID
+    for pkg in db.scalars(select(PatientPackage).where(PatientPackage.invoice_id == inv.id)):
+        pkg.is_void = True
     audit.record(db, action="void", entity="invoice", entity_id=inv.id, actor_user_id=user.id, clinic_id=member.clinic_id, summary=inv.number, request=request)
     db.commit()
     return invoice_out(db, inv)
@@ -161,7 +164,7 @@ def invoice_out(db: Session, inv: Invoice) -> InvoiceOut:
     return InvoiceOut(
         **base.model_dump(),
         subtotal_paise=inv.subtotal_paise, tax_paise=inv.tax_paise, notes=inv.notes,
-        items=[InvoiceLineOut(description=i.description, detail=i.detail, quantity=i.quantity, rate_paise=i.rate_paise, amount_paise=i.amount_paise) for i in items],
+        items=[InvoiceLineOut(description=i.description, detail=i.detail, quantity=i.quantity, rate_paise=i.rate_paise, amount_paise=i.amount_paise, sessions=i.sessions) for i in items],
         patient={"name": patient.full_name, "phone": patient.phone, "age": age_of(patient.date_of_birth), "sex": patient.sex.value if patient.sex else None},
         clinic={
             "name": clinic.name, "logo_url": clinic.logo_url, "phone": clinic.phone, "email": clinic.email, "gstin": clinic.gstin,
@@ -195,3 +198,118 @@ def my_invoice(invoice_id: uuid.UUID, user: CurrentUser, db: DB) -> InvoiceOut:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Invoice not found")
     return invoice_out(db, inv)
 
+
+
+# The clinic's price list: saved services and packages to pick from when billing.
+prices_router = APIRouter(prefix="/clinic/price-list", tags=["billing"])
+MAX_PRICE_ITEMS = 100
+
+
+def _price_out(p: PriceItem) -> PriceItemOut:
+    return PriceItemOut(id=p.id, name=p.name, detail=p.detail, rate_paise=p.rate_paise, sessions=p.sessions)
+
+
+def _own_price(db: Session, clinic_id: uuid.UUID, item_id: uuid.UUID) -> PriceItem:
+    p = db.get(PriceItem, item_id)
+    if p is None or p.clinic_id != clinic_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Price list item not found")
+    return p
+
+
+@prices_router.get("", response_model=list[PriceItemOut])
+def list_prices(member: Owner, db: DB) -> list[PriceItemOut]:
+    rows = db.scalars(select(PriceItem).where(PriceItem.clinic_id == member.clinic_id).order_by(PriceItem.name))
+    return [_price_out(p) for p in rows]
+
+
+@prices_router.post("", response_model=PriceItemOut, status_code=status.HTTP_201_CREATED)
+def add_price(body: PriceItemIn, member: Owner, user: CurrentUser, db: DB, request: Request) -> PriceItemOut:
+    if (db.scalar(select(func.count()).select_from(PriceItem).where(PriceItem.clinic_id == member.clinic_id)) or 0) >= MAX_PRICE_ITEMS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"A price list can hold up to {MAX_PRICE_ITEMS} items")
+    p = PriceItem(clinic_id=member.clinic_id, **body.model_dump())
+    db.add(p)
+    db.flush()
+    audit.record(db, action="create", entity="price_item", entity_id=p.id, actor_user_id=user.id, clinic_id=member.clinic_id, summary=f"{p.name} · ₹{p.rate_paise / 100:.0f}", request=request)
+    db.commit()
+    return _price_out(p)
+
+
+@prices_router.put("/{item_id}", response_model=PriceItemOut)
+def update_price(item_id: uuid.UUID, body: PriceItemIn, member: Owner, user: CurrentUser, db: DB, request: Request) -> PriceItemOut:
+    p = _own_price(db, member.clinic_id, item_id)
+    for field, value in body.model_dump().items():
+        setattr(p, field, value)
+    audit.record(db, action="update", entity="price_item", entity_id=p.id, actor_user_id=user.id, clinic_id=member.clinic_id, summary=f"{p.name} · ₹{p.rate_paise / 100:.0f}", request=request)
+    db.commit()
+    return _price_out(p)
+
+
+@prices_router.delete("/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_price(item_id: uuid.UUID, member: Owner, user: CurrentUser, db: DB, request: Request) -> None:
+    """Remove from the list. Past invoices keep their own copy of the line."""
+    p = _own_price(db, member.clinic_id, item_id)
+    audit.record(db, action="delete", entity="price_item", entity_id=p.id, actor_user_id=user.id, clinic_id=member.clinic_id, summary=p.name, request=request)
+    db.delete(p)
+    db.commit()
+
+
+# Packages: sessions a patient paid for up front. Anyone at the desk marks a session used (within their branch).
+packages_router = APIRouter(prefix="/clinic/packages", tags=["billing"])
+
+
+def _package_out(db: Session, pkg: PatientPackage) -> PackageOut:
+    inv = db.get(Invoice, pkg.invoice_id) if pkg.invoice_id else None
+    rows = db.execute(
+        select(PackageSession, User.full_name).outerjoin(User, User.id == PackageSession.recorded_by)
+        .where(PackageSession.package_id == pkg.id).order_by(PackageSession.used_at)
+    ).all()
+    return PackageOut(
+        id=pkg.id, name=pkg.name, sessions_total=pkg.sessions_total, sessions_used=len(rows), invoice_id=pkg.invoice_id,
+        invoice_number=inv.number if inv else None, invoice_status=inv.status if inv else None, is_void=pkg.is_void, created_at=pkg.created_at,
+        uses=[PackageUseOut(id=u.id, used_at=u.used_at, by=name, note=u.note) for u, name in rows],
+    )
+
+
+def _own_package(db: Session, member: ClinicMember, package_id: uuid.UUID) -> PatientPackage:
+    pkg = db.get(PatientPackage, package_id)
+    if pkg is None or pkg.clinic_id != member.clinic_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Package not found")
+    clinic_patient_or_404(db, member, pkg.clinic_patient_id)  # branch staff see only their branch's patients
+    return pkg
+
+
+@packages_router.get("/patient/{cp_id}", response_model=list[PackageOut])
+def patient_packages(cp_id: uuid.UUID, member: Member, db: DB) -> list[PackageOut]:
+    cp = clinic_patient_or_404(db, member, cp_id)
+    rows = db.scalars(select(PatientPackage).where(PatientPackage.clinic_patient_id == cp.id).order_by(PatientPackage.created_at.desc()))
+    return [_package_out(db, p) for p in rows]
+
+
+@packages_router.post("/{package_id}/use", response_model=PackageOut)
+def use_session(package_id: uuid.UUID, body: PackageUseIn, member: Member, user: CurrentUser, db: DB, request: Request) -> PackageOut:
+    pkg = _own_package(db, member, package_id)
+    db.execute(select(PatientPackage.id).where(PatientPackage.id == pkg.id).with_for_update())  # two clicks can't both take the last session
+    if pkg.is_void:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This package's invoice was voided")
+    used = db.scalar(select(func.count()).select_from(PackageSession).where(PackageSession.package_id == pkg.id)) or 0
+    if used >= pkg.sessions_total:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"All {pkg.sessions_total} sessions are used")
+    db.add(PackageSession(package_id=pkg.id, used_at=datetime.now(TZ), recorded_by=user.id, note=body.note))
+    audit.record(db, action="update", entity="patient_package", entity_id=pkg.id, actor_user_id=user.id, clinic_id=member.clinic_id,
+                 summary=f"{pkg.name}: session {used + 1} of {pkg.sessions_total} used", request=request)
+    db.commit()
+    return _package_out(db, pkg)
+
+
+@packages_router.delete("/{package_id}/uses/{use_id}", response_model=PackageOut)
+def undo_session(package_id: uuid.UUID, use_id: uuid.UUID, member: Member, user: CurrentUser, db: DB, request: Request) -> PackageOut:
+    """Undo a session marked by mistake."""
+    pkg = _own_package(db, member, package_id)
+    use = db.get(PackageSession, use_id)
+    if use is None or use.package_id != pkg.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Session not found")
+    db.delete(use)
+    audit.record(db, action="delete", entity="patient_package", entity_id=pkg.id, actor_user_id=user.id, clinic_id=member.clinic_id,
+                 summary=f"{pkg.name}: session from {use.used_at.astimezone(TZ):%d %b} undone", request=request)
+    db.commit()
+    return _package_out(db, pkg)

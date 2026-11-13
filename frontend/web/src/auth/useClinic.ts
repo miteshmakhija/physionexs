@@ -9,7 +9,8 @@ export function useClinic() {
     clinicName: membership?.clinic_name ?? '',
     role: membership?.role ?? null,
     isOwner: membership?.role === 'owner',
-    isClinician: membership?.role === 'owner' || membership?.role === 'physio',
+    // Writes patient records: the owner, physios, and staff the owner gave clinical access.
+    isClinician: membership?.can_treat ?? (membership?.role === 'owner' || membership?.role === 'physio'),
     // Recovery-twin pilot (knee tracking, check-ins, flags, camera), switched on per clinic by the Super Admin.
     twinPilot: membership?.twin_pilot ?? false,
     // AI assist (OpenAI drafts for physios): switched on per clinic and configured on the server.
