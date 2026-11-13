@@ -6,6 +6,7 @@ import { ClinicMark } from '@/components/clinical'
 import { cx, Spinner } from '@/components/ui'
 import { api, type Schemas } from '@/lib/api'
 import { PhysioRow } from '@/pages/patient/FindPhysio'
+import { useDirectoryBase, usePageTitle } from '@/pages/public/PublicShell'
 
 const GENERAL = 'General physiotherapy'
 
@@ -14,6 +15,9 @@ export default function ClinicPage() {
   const { id } = useParams()
   const q = useQuery({ queryKey: ['clinic-public', id], queryFn: () => api<Schemas['ClinicPublicOut']>(`/clinics/${id}`) })
   const [only, setOnly] = useState('')
+  const base = useDirectoryBase()
+  const city = q.data?.branches[0]?.city
+  usePageTitle(q.data && `${q.data.name}${city ? `, ${city}` : ''}: physiotherapists`)
 
   if (q.isLoading) return <div className="grid place-items-center py-20 text-muted"><Spinner /></div>
   if (q.isError || !q.data) return <p className="py-10 text-danger">{(q.error as Error)?.message ?? 'Clinic not found'}</p>
@@ -25,11 +29,12 @@ export default function ClinicPage() {
     .filter((g) => g.physios.length > 0)
   const general = c.physios.filter((p) => !p.specializations.some((s) => c.specialities.includes(s)))
   if (general.length) groups.push({ name: GENERAL, physios: general })
-  const shown = only ? groups.filter((g) => g.name === only) : groups
+  // "All" lists each physio once; a speciality chip narrows to the physios who practise it.
+  const shown = only ? groups.find((g) => g.name === only)?.physios ?? [] : c.physios
 
   return (
     <div className="max-w-4xl">
-      <Link to="/app/find" className="eyebrow hover:underline">← Find a physio</Link>
+      <Link to={`${base}/find`} className="eyebrow hover:underline">← Find a physio</Link>
       <header className="mt-6 flex flex-wrap items-start gap-5">
         <ClinicMark name={c.name} logoUrl={c.logo_url} size="sm" />
         <div className="min-w-0 flex-1">
@@ -68,14 +73,12 @@ export default function ClinicPage() {
               ))}
             </nav>
           )}
-          {shown.map((g) => (
-            <section key={g.name} className="mt-8">
-              <h2 className="eyebrow">{g.name}</h2>
-              <ul className="mt-2 divide-y divide-line border-y border-line">
-                {g.physios.map((p) => <li key={p.id}><PhysioRow p={p} /></li>)}
-              </ul>
-            </section>
-          ))}
+          <section className="mt-8">
+            <h2 className="eyebrow">{only ? `${only} · ${shown.length}` : `All physios · ${shown.length}`}</h2>
+            <ul className="mt-2 divide-y divide-line border-y border-line">
+              {shown.map((p) => <li key={p.id}><PhysioRow p={p} /></li>)}
+            </ul>
+          </section>
         </>
       )}
     </div>

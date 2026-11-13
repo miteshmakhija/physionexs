@@ -10,7 +10,7 @@ from datetime import time
 import pytest
 from fastapi import HTTPException
 
-from app.services.specialities import SPECIALITIES, check_specializations
+from app.services.specialities import SPECIALITIES, check_specializations, specialities_for
 
 integration = pytest.mark.skipif(os.getenv("PNX_INTEGRATION") != "1", reason="set PNX_INTEGRATION=1 to run")
 
@@ -24,6 +24,15 @@ def test_specialities_from_list_or_already_held():
         check_specializations(["Knee"], ["Kneee"])
     assert e.value.status_code == 422 and "Knee" in e.value.detail
     assert len(SPECIALITIES) <= 12  # PhysioProfileIn allows at most 12
+
+
+def test_problem_words_map_to_specialities():
+    assert specialities_for("Knee pain") == ["Orthopaedic", "Pain management"]
+    assert specialities_for("lower back pain") == ["Spine & posture", "Pain management"]
+    assert specialities_for("vertigo") == ["Vestibular"]
+    assert specialities_for("after knee replacement surgery") == ["Orthopaedic", "Post-operative rehab"]
+    assert specialities_for("Dr. Sharma") == []
+    assert specialities_for("sports injury") == ["Sports"]
 
 
 @pytest.fixture
@@ -110,6 +119,9 @@ def test_owner_fills_in_team_physio_and_clinic_page_groups_them(env):
     assert all(p["clinic_id"] == env["clinic"] for p in page["physios"])
     assert page["branches"][0]["hours"] == "Mon–Sat · 9–7" and page["specialities"][0] == "Orthopaedic"
 
+    # Searching in a patient's words finds the physio whose speciality treats it.
+    found = c.get("/physios", params={"q": "vertigo"}).json()
+    assert env["neuro_id"] in [p["id"] for p in found["items"]]
     found = c.get("/physios", params={"speciality": "Vestibular", "q": "PNX TEST"}).json()
     assert [p["id"] for p in found["items"]] == [env["neuro_id"]]
     assert c.get(f"/clinics/{uuid.uuid4()}").status_code == 404

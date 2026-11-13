@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router'
 import { PageHeader } from '@/components/ConsoleLayout'
 import { Avatar, Button, cx, Input, Spinner } from '@/components/ui'
 import { api, type Schemas } from '@/lib/api'
+import { useDirectoryBase, usePageTitle } from '@/pages/public/PublicShell'
 import { rupees, when } from '@shared/format'
 
 type Mode = '' | 'online' | 'in_clinic'
@@ -22,6 +23,7 @@ export default function FindPhysio() {
   const minRating = params.get('min_rating') ?? ''
   const radius = params.get('radius_km') ?? '10'
   const speciality = params.get('speciality') ?? ''
+  usePageTitle(speciality ? `${speciality} physiotherapists` : 'Find a physiotherapist')
   const specialities = useQuery({ queryKey: ['specialities'], queryFn: () => api<string[]>('/physios/specialities'), staleTime: Infinity })
 
   const set = (key: string, value: string) => {
@@ -152,8 +154,9 @@ export default function FindPhysio() {
 
 export function PhysioRow({ p }: { p: Schemas['PhysioCard'] }) {
   const fee = p.offers_in_clinic ? p.fee_in_clinic_paise : p.fee_online_paise
+  const base = useDirectoryBase()
   return (
-    <Link to={`/app/physios/${p.id}`} className="flex gap-4 py-5 transition hover:bg-surface-2 sm:px-3">
+    <Link to={`${base}/physios/${p.id}`} className="flex gap-4 py-5 transition hover:bg-surface-2 sm:px-3">
       <Avatar name={p.full_name} className="size-12 text-[14px]" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline justify-between gap-x-4">

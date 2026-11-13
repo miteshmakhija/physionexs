@@ -3,11 +3,15 @@ import { Link, useParams } from 'react-router'
 
 import { Avatar, Spinner } from '@/components/ui'
 import { api, type Schemas } from '@/lib/api'
+import { useDirectoryBase, usePageTitle } from '@/pages/public/PublicShell'
 import { rupees, when } from '@shared/format'
 
 export default function PhysioProfile() {
   const { id } = useParams()
   const q = useQuery({ queryKey: ['physio', id], queryFn: () => api<Schemas['PhysioDetail']>(`/physios/${id}`) })
+  const base = useDirectoryBase()
+  const city = q.data?.branches[0]?.city
+  usePageTitle(q.data && `${q.data.full_name}, physiotherapist${city ? ` in ${city}` : ''}`)
 
   if (q.isLoading) return <div className="grid place-items-center py-20 text-muted"><Spinner /></div>
   if (q.isError || !q.data) return <p className="py-10 text-danger">{(q.error as Error)?.message ?? 'Not found'}</p>
@@ -16,7 +20,7 @@ export default function PhysioProfile() {
   return (
     <div className="grid gap-10 lg:grid-cols-[1fr_320px]">
       <div>
-        <Link to="/app/find" className="eyebrow hover:underline">← Find a physio</Link>
+        <Link to={`${base}/find`} className="eyebrow hover:underline">← Find a physio</Link>
         <div className="mt-6 flex items-start gap-5">
           <Avatar name={p.full_name} className="size-16 text-[18px]" />
           <div>
@@ -42,7 +46,7 @@ export default function PhysioProfile() {
           </dl>
         </Section>
         <Section title="Clinic">
-          <Link to={`/app/clinics/${p.clinic_id}`} className="mb-3 inline-block text-[14px] font-semibold underline">
+          <Link to={`${base}/clinics/${p.clinic_id}`} className="mb-3 inline-block text-[14px] font-semibold underline">
             See all physios at {p.clinic_name} →
           </Link>
           {p.branches.map((b) => (
@@ -86,6 +90,7 @@ export default function PhysioProfile() {
           >
             Book appointment
           </Link>
+          {!base && <p className="mt-3 text-center text-[12.5px] text-muted">You’ll sign in or create a free account to book.</p>}
         </div>
       </aside>
     </div>

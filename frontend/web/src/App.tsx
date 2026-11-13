@@ -41,6 +41,7 @@ import PatientShell from '@/pages/patient/PatientShell'
 import PhysioProfile from '@/pages/patient/PhysioProfile'
 import ClinicPage from '@/pages/patient/ClinicPage'
 import Landing from '@/pages/public/Landing'
+import PublicShell from '@/pages/public/PublicShell'
 import GoogleCallback from '@/pages/public/GoogleCallback'
 import { Privacy, Terms } from '@/pages/public/Legal'
 import ResetPassword from '@/pages/public/ResetPassword'
@@ -56,6 +57,15 @@ function PublicOnly({ children }: { children: React.ReactNode }) {
 
 const router = createBrowserRouter([
   { path: '/', element: <Landing /> },
+  {
+    // The directory is public: search, profiles and clinic pages. Booking asks for sign-in.
+    element: <PublicShell />,
+    children: [
+      { path: '/find', element: <FindPhysio /> },
+      { path: '/physios/:id', element: <PhysioProfile /> },
+      { path: '/clinics/:id', element: <ClinicPage /> },
+    ],
+  },
   { path: '/signin', element: <PublicOnly><SignIn /></PublicOnly> },
   { path: '/reset-password', element: <ResetPassword /> },
   { path: '/terms', element: <Terms /> },

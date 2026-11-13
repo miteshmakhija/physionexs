@@ -1,4 +1,5 @@
-import { Link } from 'react-router'
+import { useState, type FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router'
 
 import { SupportFooter } from '@/components/Support'
 import { Logo } from '@/components/ui'
@@ -20,6 +21,7 @@ export default function Landing() {
         <Logo className="h-9" />
         <nav className="flex items-center gap-6" aria-label="Home page sections">
           {NAV.map((n) => <a key={n.href} href={n.href} className="eyebrow hidden hover:!text-ink md:inline">{n.label}</a>)}
+          <Link to="/find" className="eyebrow !text-ink hover:underline">Find a physio</Link>
           <Link to="/signin" className="eyebrow !text-ink hover:underline">Sign in</Link>
         </nav>
       </header>
@@ -40,10 +42,9 @@ export default function Landing() {
               Physionexs connects patients and physiotherapists every day between visits — one shared plan, a 30-second check-in, measured
               progress, and AI that helps your physio notice early. Every decision stays with your physio, and the clinic runs from the same place.
             </p>
-            <div className="mt-8 flex flex-wrap items-center gap-4">
-              <Link to="/signin" className="inline-flex h-12 items-center rounded-md bg-ink px-6 text-[13px] font-semibold uppercase tracking-[0.09em] text-white hover:bg-ink-2">
-                Get started
-              </Link>
+            <HeroSearch />
+            <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-2">
+              <Link to="/signin?as=physio&mode=register" className="eyebrow !text-ink hover:underline">For clinics: start a free trial →</Link>
               <a href="#how" className="eyebrow !text-ink hover:underline">See how it works ↓</a>
             </div>
           </div>
@@ -66,5 +67,37 @@ export default function Landing() {
       </main>
       <SupportFooter />
     </div>
+  )
+}
+
+/** The patient's way in: search physios by problem or name, and city. No account needed to look. */
+function HeroSearch() {
+  const navigate = useNavigate()
+  const [q, setQ] = useState('')
+  const [city, setCity] = useState('')
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    const params = new URLSearchParams()
+    if (q.trim()) params.set('q', q.trim())
+    if (city.trim()) params.set('city', city.trim())
+    navigate(`/find${params.size ? `?${params}` : ''}`)
+  }
+  return (
+    <form onSubmit={submit} role="search" aria-label="Find a physiotherapist" className="mt-8 max-w-xl">
+      <p className="eyebrow mb-2">Find a physiotherapist</p>
+      <div className="grid gap-2 sm:grid-cols-[1fr_150px_auto]">
+        <input
+          value={q} onChange={(e) => setQ(e.target.value)} placeholder="Knee pain, back pain, a name…" aria-label="Problem or physio name"
+          className="h-12 rounded-md border border-line-strong bg-white px-4 text-[15px] outline-none focus:border-ink"
+        />
+        <input
+          value={city} onChange={(e) => setCity(e.target.value)} placeholder="City" aria-label="City" autoComplete="address-level2"
+          className="h-12 rounded-md border border-line-strong bg-white px-4 text-[15px] outline-none focus:border-ink"
+        />
+        <button type="submit" className="h-12 rounded-md bg-ink px-6 text-[13px] font-semibold uppercase tracking-[0.09em] text-white hover:bg-ink-2">
+          Search
+        </button>
+      </div>
+    </form>
   )
 }

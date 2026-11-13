@@ -5,8 +5,8 @@ from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import Float, and_, any_, cast, func, literal, or_, select
-from sqlalchemy.dialects.postgresql import distinct_on
+from sqlalchemy import Float, String, and_, any_, cast, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import ARRAY, distinct_on
 
 from app.core.deps import DB
 from app.models.clinic import Branch, Clinic, PhysioProfile, VerificationStatus
@@ -26,7 +26,7 @@ from app.schemas.booking import (
     SlotOut,
 )
 from app.services.slots import list_slots, next_available, physio_timezone
-from app.services.specialities import SPECIALITIES
+from app.services.specialities import SPECIALITIES, specialities_for
 
 router = APIRouter(prefix="/physios", tags=["directory"])
 clinics_router = APIRouter(prefix="/clinics", tags=["directory"])
@@ -71,15 +71,17 @@ def search(
         conditions.append(Branch.city.ilike(city.strip()))
     if q:
         like = f"%{q.strip()}%"
-        conditions.append(
-            or_(
-                User.full_name.ilike(like),
-                PhysioProfile.qualification.ilike(like),
-                func.array_to_string(PhysioProfile.specializations, " ").ilike(like),
-                Clinic.name.ilike(like),
-                Branch.area.ilike(like),
-            )
-        )
+        matches = [
+            User.full_name.ilike(like),
+            PhysioProfile.qualification.ilike(like),
+            func.array_to_string(PhysioProfile.specializations, " ").ilike(like),
+            Clinic.name.ilike(like),
+            Branch.area.ilike(like),
+        ]
+        # Patients search in their own words ("knee pain", "vertigo"): also match the specialities that treat it.
+        if treats := specialities_for(q):
+            matches.append(PhysioProfile.specializations.overlap(cast(treats, ARRAY(String))))
+        conditions.append(or_(*matches))
     if mode == ConsultMode.ONLINE:
         conditions.append(PhysioProfile.offers_online.is_(True))
     elif mode == ConsultMode.IN_CLINIC:

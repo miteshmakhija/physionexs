@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /app/
+Disallow: /clinic/
+Disallow: /admin/
+Disallow: /signin
+Disallow: /reset-password
+Disallow: /auth/
+
+Sitemap: https://www.physionexs.com/sitemap.xml
