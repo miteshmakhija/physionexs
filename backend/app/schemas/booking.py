@@ -30,6 +30,7 @@ class PhysioCard(BaseModel):
     offers_online: bool
     fee_in_clinic_paise: int | None
     fee_online_paise: int | None
+    clinic_id: uuid.UUID
     clinic_name: str
     branch: BranchBrief
     distance_km: float | None = None
@@ -39,6 +40,22 @@ class PhysioCard(BaseModel):
 class DirectoryPage(BaseModel):
     items: list[PhysioCard]
     total: int
+
+
+class ClinicBranchOut(BranchBrief):
+    hours: str | None = None
+
+
+class ClinicPublicOut(BaseModel):
+    """A clinic's public page: its branches and the verified physios patients can book there."""
+
+    id: uuid.UUID
+    name: str
+    logo_url: str | None
+    phone: str | None
+    branches: list[ClinicBranchOut]
+    physios: list[PhysioCard]
+    specialities: list[str]  # the fixed list, in display order; physios are grouped by these
 
 
 class ReviewOut(BaseModel):

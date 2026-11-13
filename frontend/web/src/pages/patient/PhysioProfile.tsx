@@ -37,11 +37,14 @@ export default function PhysioProfile() {
           <dl className="grid gap-x-8 gap-y-4 text-[14px] sm:grid-cols-2">
             {p.college && <Item label="Educated at" value={p.college} />}
             {p.experience_years != null && <Item label="Experience" value={`${p.experience_years} years`} />}
-            {p.specializations.length > 0 && <Item label="Specializations" value={p.specializations.join(', ')} />}
+            {p.specializations.length > 0 && <Item label="Specialities" value={p.specializations.join(', ')} />}
             {p.languages.length > 0 && <Item label="Languages" value={p.languages.join(', ')} />}
           </dl>
         </Section>
         <Section title="Clinic">
+          <Link to={`/app/clinics/${p.clinic_id}`} className="mb-3 inline-block text-[14px] font-semibold underline">
+            See all physios at {p.clinic_name} →
+          </Link>
           {p.branches.map((b) => (
             <p key={b.id} className="text-[14px]">
               <span className="font-semibold">{p.clinic_name}</span> — {b.name}

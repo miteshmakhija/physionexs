@@ -24,12 +24,14 @@ from app.schemas.booking import (
 )
 from app.services import audit
 from app.services.scope import check_branch, effective_branch
+from app.services.specialities import check_specializations
 from app.services.billing import void_booking_invoice
 
 router = APIRouter(prefix="/clinic", tags=["clinic"])
 
 Member = Annotated[ClinicMember, Depends(require_clinic_member())]
 Clinician = Annotated[ClinicMember, Depends(require_clinic_member(MembershipRole.OWNER, MembershipRole.PHYSIO))]
+Owner = Annotated[ClinicMember, Depends(require_clinic_member(MembershipRole.OWNER))]
 
 # Allowed status changes from the console.
 TRANSITIONS: dict[AppointmentStatus, set[AppointmentStatus]] = {
@@ -44,6 +46,17 @@ def _my_profile(db: DB, user: User) -> PhysioProfile:
     if profile is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Only physiotherapists have a public profile")
     return profile
+
+
+def _team_physio(db: DB, owner: ClinicMember, member_id: uuid.UUID) -> tuple[ClinicMember, PhysioProfile]:
+    """A physio on the owner's team and their profile, for editing on their behalf."""
+    target = db.get(ClinicMember, member_id)
+    if target is None or target.clinic_id != owner.clinic_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Team member not found")
+    profile = db.scalar(select(PhysioProfile).where(PhysioProfile.user_id == target.user_id))
+    if profile is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "This team member has no registration number on file, so they can't have a public profile yet")
+    return target, profile
 
 
 def _profile_out(p: PhysioProfile) -> PhysioProfileOut:
@@ -64,40 +77,34 @@ def _profile_out(p: PhysioProfile) -> PhysioProfileOut:
     )
 
 
-@router.get("/physio-profile", response_model=PhysioProfileOut)
-def get_profile(member: Clinician, user: CurrentUser, db: DB) -> PhysioProfileOut:
-    return _profile_out(_my_profile(db, user))
-
-
-@router.put("/physio-profile", response_model=PhysioProfileOut)
-def update_profile(body: PhysioProfileIn, member: Clinician, user: CurrentUser, db: DB, request: Request) -> PhysioProfileOut:
-    profile = _my_profile(db, user)
+def _save_profile(db: DB, profile: PhysioProfile, body: PhysioProfileIn, actor: User, clinic_id: uuid.UUID, request: Request) -> PhysioProfileOut:
     if body.offers_in_clinic and not body.fee_in_clinic_paise:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Set an in-clinic fee")
     if body.offers_online and not body.fee_online_paise:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Set an online fee")
-    for field, value in body.model_dump().items():
+    data = body.model_dump()
+    data["specializations"] = check_specializations(body.specializations, profile.specializations)
+    for field, value in data.items():
         setattr(profile, field, value)
-    audit.record(db, action="update", entity="physio_profile", entity_id=profile.id, actor_user_id=user.id, clinic_id=member.clinic_id, request=request)
+    summary = None if profile.user_id == actor.id else f"on behalf of {db.get(User, profile.user_id).full_name}"
+    audit.record(db, action="update", entity="physio_profile", entity_id=profile.id, actor_user_id=actor.id, clinic_id=clinic_id, summary=summary, request=request)
     db.commit()
     return _profile_out(profile)
 
 
-@router.get("/availability", response_model=list[AvailabilityItem])
-def get_availability(member: Clinician, user: CurrentUser, db: DB) -> list[AvailabilityItem]:
+def _hours(db: DB, physio_user_id: uuid.UUID, clinic_id: uuid.UUID) -> list[AvailabilityItem]:
     rows = db.scalars(
         select(Availability)
         .join(Branch, Branch.id == Availability.branch_id)
-        .where(Availability.physio_user_id == user.id, Branch.clinic_id == member.clinic_id)
+        .where(Availability.physio_user_id == physio_user_id, Branch.clinic_id == clinic_id)
         .order_by(Availability.weekday, Availability.start_time)
     )
     return [AvailabilityItem(branch_id=a.branch_id, weekday=a.weekday, start_time=a.start_time, end_time=a.end_time, slot_minutes=a.slot_minutes) for a in rows]
 
 
-@router.put("/availability", response_model=list[AvailabilityItem])
-def set_availability(body: AvailabilityIn, member: Clinician, user: CurrentUser, db: DB, request: Request) -> list[AvailabilityItem]:
-    """Replace the signed-in physio's weekly hours at this clinic."""
-    clinic_branches = set(db.scalars(select(Branch.id).where(Branch.clinic_id == member.clinic_id)))
+def _save_hours(db: DB, physio_user_id: uuid.UUID, body: AvailabilityIn, actor: User, clinic_id: uuid.UUID, request: Request) -> list[AvailabilityItem]:
+    """Replace one physio's weekly hours at this clinic."""
+    clinic_branches = set(db.scalars(select(Branch.id).where(Branch.clinic_id == clinic_id)))
     for item in body.items:
         if item.branch_id not in clinic_branches:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Unknown branch")
@@ -110,12 +117,59 @@ def set_availability(body: AvailabilityIn, member: Clinician, user: CurrentUser,
             if b.start_time < a.end_time:
                 raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Working hours overlap on the same day")
 
-    db.execute(delete(Availability).where(Availability.physio_user_id == user.id, Availability.branch_id.in_(clinic_branches)))
+    db.execute(delete(Availability).where(Availability.physio_user_id == physio_user_id, Availability.branch_id.in_(clinic_branches)))
     for item in body.items:
-        db.add(Availability(physio_user_id=user.id, **item.model_dump()))
-    audit.record(db, action="update", entity="availability", actor_user_id=user.id, clinic_id=member.clinic_id, summary=f"{len(body.items)} weekly blocks", request=request)
+        db.add(Availability(physio_user_id=physio_user_id, **item.model_dump()))
+    who = "" if physio_user_id == actor.id else f" for {db.get(User, physio_user_id).full_name}"
+    audit.record(db, action="update", entity="availability", actor_user_id=actor.id, clinic_id=clinic_id, summary=f"{len(body.items)} weekly blocks{who}", request=request)
     db.commit()
-    return get_availability(member, user, db)
+    return _hours(db, physio_user_id, clinic_id)
+
+
+@router.get("/physio-profile", response_model=PhysioProfileOut)
+def get_profile(member: Clinician, user: CurrentUser, db: DB) -> PhysioProfileOut:
+    return _profile_out(_my_profile(db, user))
+
+
+@router.put("/physio-profile", response_model=PhysioProfileOut)
+def update_profile(body: PhysioProfileIn, member: Clinician, user: CurrentUser, db: DB, request: Request) -> PhysioProfileOut:
+    return _save_profile(db, _my_profile(db, user), body, user, member.clinic_id, request)
+
+
+@router.get("/availability", response_model=list[AvailabilityItem])
+def get_availability(member: Clinician, user: CurrentUser, db: DB) -> list[AvailabilityItem]:
+    return _hours(db, user.id, member.clinic_id)
+
+
+@router.put("/availability", response_model=list[AvailabilityItem])
+def set_availability(body: AvailabilityIn, member: Clinician, user: CurrentUser, db: DB, request: Request) -> list[AvailabilityItem]:
+    """Replace the signed-in physio's weekly hours at this clinic."""
+    return _save_hours(db, user.id, body, user, member.clinic_id, request)
+
+
+# The owner can fill in a team physio's public profile and hours on their behalf.
+
+
+@router.get("/staff/{member_id}/physio-profile", response_model=PhysioProfileOut)
+def get_team_profile(member_id: uuid.UUID, member: Owner, db: DB) -> PhysioProfileOut:
+    return _profile_out(_team_physio(db, member, member_id)[1])
+
+
+@router.put("/staff/{member_id}/physio-profile", response_model=PhysioProfileOut)
+def update_team_profile(member_id: uuid.UUID, body: PhysioProfileIn, member: Owner, user: CurrentUser, db: DB, request: Request) -> PhysioProfileOut:
+    return _save_profile(db, _team_physio(db, member, member_id)[1], body, user, member.clinic_id, request)
+
+
+@router.get("/staff/{member_id}/availability", response_model=list[AvailabilityItem])
+def get_team_availability(member_id: uuid.UUID, member: Owner, db: DB) -> list[AvailabilityItem]:
+    target, _ = _team_physio(db, member, member_id)
+    return _hours(db, target.user_id, member.clinic_id)
+
+
+@router.put("/staff/{member_id}/availability", response_model=list[AvailabilityItem])
+def set_team_availability(member_id: uuid.UUID, body: AvailabilityIn, member: Owner, user: CurrentUser, db: DB, request: Request) -> list[AvailabilityItem]:
+    target, _ = _team_physio(db, member, member_id)
+    return _save_hours(db, target.user_id, body, user, member.clinic_id, request)
 
 
 @router.get("/appointments", response_model=list[ClinicAppointmentOut])

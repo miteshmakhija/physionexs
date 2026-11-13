@@ -21,6 +21,8 @@ export default function FindPhysio() {
   const mode = (params.get('mode') ?? '') as Mode
   const minRating = params.get('min_rating') ?? ''
   const radius = params.get('radius_km') ?? '10'
+  const speciality = params.get('speciality') ?? ''
+  const specialities = useQuery({ queryKey: ['specialities'], queryFn: () => api<string[]>('/physios/specialities'), staleTime: Infinity })
 
   const set = (key: string, value: string) => {
     const next = new URLSearchParams(params)
@@ -30,10 +32,10 @@ export default function FindPhysio() {
   }
 
   const results = useQuery({
-    queryKey: ['physios', q, city, mode, minRating, geo, radius],
+    queryKey: ['physios', q, city, mode, minRating, speciality, geo, radius],
     queryFn: () =>
       api<Schemas['DirectoryPage']>('/physios', {
-        query: { q, city: geo ? undefined : city, mode, min_rating: minRating, lat: geo?.lat, lng: geo?.lng, radius_km: geo ? radius : undefined },
+        query: { q, city: geo ? undefined : city, mode, min_rating: minRating, speciality, lat: geo?.lat, lng: geo?.lng, radius_km: geo ? radius : undefined },
       }),
   })
 
@@ -91,6 +93,14 @@ export default function FindPhysio() {
             { value: '4.8', label: '★ 4.8+' },
           ]}
         />
+        <label className="flex items-center gap-2">
+          <span className="eyebrow">Speciality</span>
+          <select value={speciality} onChange={(e) => set('speciality', e.target.value)}
+            className="h-8 max-w-[12rem] rounded-sm border border-line-strong bg-surface px-2 text-[13px]" aria-label="Speciality">
+            <option value="">Any</option>
+            {specialities.data?.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </label>
         <div className="flex items-center gap-2">
           <button type="button" onClick={locate} className={cx('eyebrow underline-offset-4 hover:underline', geo && '!text-ink')}>
             {locating ? 'Locating…' : geo ? '✓ Near me' : 'Use my location'}
@@ -140,7 +150,7 @@ export default function FindPhysio() {
   )
 }
 
-function PhysioRow({ p }: { p: Schemas['PhysioCard'] }) {
+export function PhysioRow({ p }: { p: Schemas['PhysioCard'] }) {
   const fee = p.offers_in_clinic ? p.fee_in_clinic_paise : p.fee_online_paise
   return (
     <Link to={`/app/physios/${p.id}`} className="flex gap-4 py-5 transition hover:bg-surface-2 sm:px-3">

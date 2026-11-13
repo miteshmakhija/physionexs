@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { Link, useParams } from 'react-router'
 
 import { useClinic } from '@/auth/useClinic'
 import { PageHeader } from '@/components/ConsoleLayout'
@@ -15,32 +16,46 @@ const DEFAULT_BLOCKS: Block[] = [0, 1, 2, 3, 4, 5].flatMap((d) => [
   { weekday: d, start_time: '15:00', end_time: '19:00' },
 ])
 
+/**
+ * A physio's public profile and weekly hours. `/clinic/hours` edits your own; `/clinic/staff/:memberId/profile`
+ * lets the owner fill them in for a physio on the team.
+ */
 export default function ProfileHours() {
   const { clinicId } = useClinic()
-  const profile = useQuery({ queryKey: ['physio-profile'], queryFn: () => api<Profile>('/clinic/physio-profile', { clinicId }) })
-  const hours = useQuery({ queryKey: ['availability'], queryFn: () => api<Schemas['AvailabilityItem'][]>('/clinic/availability', { clinicId }) })
+  const { memberId } = useParams()
+  const base = memberId ? `/clinic/staff/${memberId}` : '/clinic'
+  const who = memberId ?? 'me'
+  const profile = useQuery({ queryKey: ['physio-profile', who], queryFn: () => api<Profile>(`${base}/physio-profile`, { clinicId }) })
+  const hours = useQuery({ queryKey: ['availability', who], queryFn: () => api<Schemas['AvailabilityItem'][]>(`${base}/availability`, { clinicId }) })
   const branches = useQuery({ queryKey: ['branches'], queryFn: () => api<Schemas['BranchOut'][]>('/clinic/branches', { clinicId }) })
+  const specialities = useQuery({ queryKey: ['specialities'], queryFn: () => api<string[]>('/physios/specialities'), staleTime: Infinity })
+  const staff = useQuery({ queryKey: ['staff', 'all'], queryFn: () => api<Schemas['StaffOut'][]>('/clinic/staff', { clinicId, query: { include_inactive: true } }), enabled: !!memberId })
+  const name = staff.data?.find((m) => m.id === memberId)?.full_name
 
-  if (profile.isLoading || hours.isLoading || branches.isLoading) return <div className="grid place-items-center py-20 text-muted"><Spinner /></div>
+  if (profile.isLoading || hours.isLoading || branches.isLoading || specialities.isLoading) return <div className="grid place-items-center py-20 text-muted"><Spinner /></div>
   if (profile.isError) return <Alert>{(profile.error as Error).message}</Alert>
 
   return (
     <div className="max-w-3xl">
-      <PageHeader title="Profile & hours" subtitle="What patients see on Physionexs, and when they can book you." />
-      <ProfileForm initial={profile.data!} clinicId={clinicId} />
-      <HoursForm initial={hours.data ?? []} branches={branches.data ?? []} clinicId={clinicId} />
+      {memberId && <Link to="/clinic/staff" className="eyebrow hover:underline">← Staff</Link>}
+      <PageHeader
+        title={memberId ? `${name ?? 'Team member'} · profile & hours` : 'Profile & hours'}
+        subtitle={memberId ? 'Filled in on their behalf. They see the same details when they sign in, and can change them.' : 'What patients see on Physionexs, and when they can book you.'}
+      />
+      <ProfileForm initial={profile.data!} clinicId={clinicId} base={base} who={who} options={specialities.data ?? []} self={!memberId} />
+      <HoursForm initial={hours.data ?? []} branches={branches.data ?? []} clinicId={clinicId} base={base} who={who} self={!memberId} />
     </div>
   )
 }
 
-function ProfileForm({ initial, clinicId }: { initial: Profile; clinicId: string }) {
+function ProfileForm({ initial, clinicId, base, who, options, self }: { initial: Profile; clinicId: string; base: string; who: string; options: string[]; self: boolean }) {
   const qc = useQueryClient()
   const [form, setForm] = useState({
     qualification: initial.qualification ?? '',
     bio: initial.bio ?? '',
     college: initial.college ?? '',
     experience_years: initial.experience_years?.toString() ?? '',
-    specializations: (initial.specializations ?? []).join(', '),
+    specializations: initial.specializations ?? [],
     languages: (initial.languages ?? []).join(', '),
     offers_in_clinic: initial.offers_in_clinic ?? true,
     offers_online: initial.offers_online ?? false,
@@ -49,7 +64,7 @@ function ProfileForm({ initial, clinicId }: { initial: Profile; clinicId: string
   })
   const save = useMutation({
     mutationFn: () =>
-      api<Profile>('/clinic/physio-profile', {
+      api<Profile>(`${base}/physio-profile`, {
         method: 'PUT',
         clinicId,
         json: {
@@ -57,7 +72,7 @@ function ProfileForm({ initial, clinicId }: { initial: Profile; clinicId: string
           bio: form.bio || null,
           college: form.college || null,
           experience_years: form.experience_years ? Number(form.experience_years) : null,
-          specializations: split(form.specializations),
+          specializations: form.specializations,
           languages: split(form.languages),
           offers_in_clinic: form.offers_in_clinic,
           offers_online: form.offers_online,
@@ -65,9 +80,13 @@ function ProfileForm({ initial, clinicId }: { initial: Profile; clinicId: string
           fee_online_paise: form.fee_online ? Math.round(Number(form.fee_online) * 100) : null,
         },
       }),
-    onSuccess: (p) => qc.setQueryData(['physio-profile'], p),
+    onSuccess: (p) => qc.setQueryData(['physio-profile', who], p),
   })
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value })
+  const toggleSpec = (s: string) =>
+    setForm({ ...form, specializations: form.specializations.includes(s) ? form.specializations.filter((x) => x !== s) : [...form.specializations, s] })
+  // Free-text specialities from before the fixed list: shown so they can be removed, but no new ones can be added.
+  const legacy = form.specializations.filter((s) => !options.includes(s))
 
   return (
     <section className="border-t border-line pt-6">
@@ -87,7 +106,7 @@ function ProfileForm({ initial, clinicId }: { initial: Profile; clinicId: string
         <Field label="Qualification"><Input value={form.qualification} onChange={set('qualification')} placeholder="MPT (Ortho)" /></Field>
         <Field label="Years of experience"><Input type="number" min={0} max={70} value={form.experience_years} onChange={set('experience_years')} /></Field>
         <div className="sm:col-span-2">
-          <Field label="About you">
+          <Field label={self ? 'About you' : 'About'}>
             <textarea
               value={form.bio}
               onChange={set('bio')}
@@ -101,9 +120,32 @@ function ProfileForm({ initial, clinicId }: { initial: Profile; clinicId: string
         <Field label="Educated at"><Input value={form.college} onChange={set('college')} /></Field>
         <Field label="Languages" hint="Comma separated"><Input value={form.languages} onChange={set('languages')} placeholder="English, Hindi" /></Field>
         <div className="sm:col-span-2">
-          <Field label="Specializations" hint="Comma separated — patients can search for these">
-            <Input value={form.specializations} onChange={set('specializations')} placeholder="Knee, Sports injury, Post-surgical" />
+          <Field label="Specialities" hint="Patients search and browse clinics by these. Pick all that apply.">
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Specialities">
+              {options.map((s) => {
+                const on = form.specializations.includes(s)
+                return (
+                  <button key={s} type="button" aria-pressed={on} onClick={() => toggleSpec(s)}
+                    className={`min-h-9 border px-3 text-[13px] ${on ? 'border-ink bg-ink text-white' : 'border-line-strong text-ink-2 hover:border-ink'}`}>
+                    {s}
+                  </button>
+                )
+              })}
+            </div>
           </Field>
+          {legacy.length > 0 && (
+            <div className="mt-3 border-l-2 border-amber pl-3 text-[13px]">
+              <p className="text-ink-2">Not on the list (typed earlier). Patients can't browse by these, so remove them and pick from the list above:</p>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {legacy.map((s) => (
+                  <button key={s} type="button" onClick={() => toggleSpec(s)} aria-label={`Remove ${s}`}
+                    className="flex min-h-8 items-center gap-1.5 border border-amber px-2.5 text-[13px] text-ink hover:bg-amber-tint">
+                    {s} <span aria-hidden>✕</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
         <FeeToggle
           label="In-clinic visit"
@@ -146,7 +188,7 @@ function FeeToggle(props: { label: string; checked: boolean; onToggle: (v: boole
   )
 }
 
-function HoursForm({ initial, branches, clinicId }: { initial: Schemas['AvailabilityItem'][]; branches: Schemas['BranchOut'][]; clinicId: string }) {
+function HoursForm({ initial, branches, clinicId, base, who, self }: { initial: Schemas['AvailabilityItem'][]; branches: Schemas['BranchOut'][]; clinicId: string; base: string; who: string; self: boolean }) {
   const qc = useQueryClient()
   // Each block of hours belongs to a branch, so a physio can work Mon–Wed at one branch and Thu–Sat at another.
   const defaultBranch = branches[0]?.id ?? ''
@@ -156,12 +198,12 @@ function HoursForm({ initial, branches, clinicId }: { initial: Schemas['Availabi
   )
   const save = useMutation({
     mutationFn: () =>
-      api<Schemas['AvailabilityItem'][]>('/clinic/availability', {
+      api<Schemas['AvailabilityItem'][]>(`${base}/availability`, {
         method: 'PUT',
         clinicId,
         json: { items: blocks.map((b) => ({ ...b, branch_id: b.branch_id || defaultBranch, slot_minutes: slotMinutes })) },
       }),
-    onSuccess: (items) => qc.setQueryData(['availability'], items),
+    onSuccess: (items) => qc.setQueryData(['availability', who], items),
   })
 
   const update = (i: number, patch: Partial<Block>) => setBlocks(blocks.map((b, j) => (j === i ? { ...b, ...patch } : b)))
@@ -182,7 +224,7 @@ function HoursForm({ initial, branches, clinicId }: { initial: Schemas['Availabi
 
       {blocks.length === 0 && (
         <div className="mb-4 border border-dashed border-line-strong p-5 text-[14px] text-muted">
-          No working hours yet — patients can't book you until you add some.{' '}
+          No working hours yet — patients can't book {self ? 'you' : 'them'} until {self ? 'you add' : 'some are added'}.{' '}
           <button className="font-semibold text-ink underline" onClick={() => setBlocks(DEFAULT_BLOCKS)}>
             Use Mon–Sat, 9–1 & 3–7
           </button>

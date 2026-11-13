@@ -813,6 +813,23 @@
             }
           },
           {
+            "name": "speciality",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 60
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Speciality"
+            }
+          },
+          {
             "name": "lat",
             "in": "query",
             "required": false,
@@ -907,6 +924,32 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/physios/specialities": {
+      "get": {
+        "tags": [
+          "directory"
+        ],
+        "summary": "Specialities",
+        "description": "The fixed speciality list physios choose from and patients browse by.",
+        "operationId": "specialities_physios_specialities_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array",
+                  "title": "Response Specialities Physios Specialities Get"
                 }
               }
             }
@@ -1033,6 +1076,50 @@
                     "$ref": "#/components/schemas/DayOut"
                   },
                   "title": "Response Slots Physios  Physio Id  Slots Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/clinics/{clinic_id}": {
+      "get": {
+        "tags": [
+          "directory"
+        ],
+        "summary": "Clinic Page",
+        "description": "Public clinic page: active branches and the verified physios bookable there (grouped by speciality in the app).",
+        "operationId": "clinic_page_clinics__clinic_id__get",
+        "parameters": [
+          {
+            "name": "clinic_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Clinic Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClinicPublicOut"
                 }
               }
             }
@@ -1604,6 +1691,262 @@
                     "$ref": "#/components/schemas/AvailabilityItem"
                   },
                   "title": "Response Set Availability Clinic Availability Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/clinic/staff/{member_id}/physio-profile": {
+      "get": {
+        "tags": [
+          "clinic"
+        ],
+        "summary": "Get Team Profile",
+        "operationId": "get_team_profile_clinic_staff__member_id__physio_profile_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "member_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Member Id"
+            }
+          },
+          {
+            "name": "X-Clinic-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "X-Clinic-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhysioProfileOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "clinic"
+        ],
+        "summary": "Update Team Profile",
+        "operationId": "update_team_profile_clinic_staff__member_id__physio_profile_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "member_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Member Id"
+            }
+          },
+          {
+            "name": "X-Clinic-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "X-Clinic-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhysioProfileIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhysioProfileOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/clinic/staff/{member_id}/availability": {
+      "get": {
+        "tags": [
+          "clinic"
+        ],
+        "summary": "Get Team Availability",
+        "operationId": "get_team_availability_clinic_staff__member_id__availability_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "member_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Member Id"
+            }
+          },
+          {
+            "name": "X-Clinic-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "X-Clinic-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AvailabilityItem"
+                  },
+                  "title": "Response Get Team Availability Clinic Staff  Member Id  Availability Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "clinic"
+        ],
+        "summary": "Set Team Availability",
+        "operationId": "set_team_availability_clinic_staff__member_id__availability_put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "member_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Member Id"
+            }
+          },
+          {
+            "name": "X-Clinic-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "X-Clinic-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AvailabilityIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AvailabilityItem"
+                  },
+                  "title": "Response Set Team Availability Clinic Staff  Member Id  Availability Put"
                 }
               }
             }
@@ -11152,6 +11495,64 @@
         ],
         "title": "ClinicAppointmentOut"
       },
+      "ClinicBranchOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "area": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Area"
+          },
+          "city": {
+            "type": "string",
+            "title": "City"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "hours": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "area",
+          "city"
+        ],
+        "title": "ClinicBranchOut"
+      },
       "ClinicPatientStatus": {
         "type": "string",
         "enum": [
@@ -11321,6 +11722,74 @@
           "platform_fee_bps"
         ],
         "title": "ClinicProfileOut"
+      },
+      "ClinicPublicOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "logo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Logo Url"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "branches": {
+            "items": {
+              "$ref": "#/components/schemas/ClinicBranchOut"
+            },
+            "type": "array",
+            "title": "Branches"
+          },
+          "physios": {
+            "items": {
+              "$ref": "#/components/schemas/PhysioCard"
+            },
+            "type": "array",
+            "title": "Physios"
+          },
+          "specialities": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Specialities"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "logo_url",
+          "phone",
+          "branches",
+          "physios",
+          "specialities"
+        ],
+        "title": "ClinicPublicOut",
+        "description": "A clinic's public page: its branches and the verified physios patients can book there."
       },
       "CodeOut": {
         "properties": {
@@ -14844,6 +15313,11 @@
             ],
             "title": "Fee Online Paise"
           },
+          "clinic_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Clinic Id"
+          },
           "clinic_name": {
             "type": "string",
             "title": "Clinic Name"
@@ -14889,6 +15363,7 @@
           "offers_online",
           "fee_in_clinic_paise",
           "fee_online_paise",
+          "clinic_id",
           "clinic_name",
           "branch"
         ],
@@ -14983,6 +15458,11 @@
             ],
             "title": "Fee Online Paise"
           },
+          "clinic_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Clinic Id"
+          },
           "clinic_name": {
             "type": "string",
             "title": "Clinic Name"
@@ -15071,6 +15551,7 @@
           "offers_online",
           "fee_in_clinic_paise",
           "fee_online_paise",
+          "clinic_id",
           "clinic_name",
           "branch",
           "bio",

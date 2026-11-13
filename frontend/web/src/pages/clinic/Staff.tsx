@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { Link } from 'react-router'
 
 import { useClinic } from '@/auth/useClinic'
 import { PageHeader } from '@/components/ConsoleLayout'
@@ -223,6 +224,9 @@ function Team({ clinicId }: { clinicId: string }) {
               <span className="block text-[12.5px] text-muted">{[m.employee_code, m.job_title, m.department, m.branch_name ?? 'All branches', m.email, m.phone].filter(Boolean).join(' · ')}</span>
             </span>
             <span className="tabular-nums text-muted">{m.monthly_salary_paise ? `${rupees(m.monthly_salary_paise)}/mo` : ''}</span>
+            {m.role !== 'staff' && (
+              <Link to={m.role === 'owner' ? '/clinic/hours' : `/clinic/staff/${m.id}/profile`} className="eyebrow !text-ink underline">Profile &amp; hours</Link>
+            )}
             <button type="button" onClick={() => startEdit(m)} className="eyebrow !text-ink underline">Edit</button>
           </li>
         ))}

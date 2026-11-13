@@ -361,6 +361,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/physios/specialities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Specialities
+         * @description The fixed speciality list physios choose from and patients browse by.
+         */
+        get: operations["specialities_physios_specialities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/physios/{physio_id}": {
         parameters: {
             query?: never;
@@ -387,6 +407,26 @@ export interface paths {
         };
         /** Slots */
         get: operations["slots_physios__physio_id__slots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinics/{clinic_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Clinic Page
+         * @description Public clinic page: active branches and the verified physios bookable there (grouped by speciality in the app).
+         */
+        get: operations["clinic_page_clinics__clinic_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -552,6 +592,42 @@ export interface paths {
          * @description Replace the signed-in physio's weekly hours at this clinic.
          */
         put: operations["set_availability_clinic_availability_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinic/staff/{member_id}/physio-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Team Profile */
+        get: operations["get_team_profile_clinic_staff__member_id__physio_profile_get"];
+        /** Update Team Profile */
+        put: operations["update_team_profile_clinic_staff__member_id__physio_profile_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinic/staff/{member_id}/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Team Availability */
+        get: operations["get_team_availability_clinic_staff__member_id__availability_get"];
+        /** Set Team Availability */
+        put: operations["set_team_availability_clinic_staff__member_id__availability_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3270,6 +3346,24 @@ export interface components {
              */
             pay_at_clinic: boolean;
         };
+        /** ClinicBranchOut */
+        ClinicBranchOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Area */
+            area: string | null;
+            /** City */
+            city: string;
+            /** Address */
+            address?: string | null;
+            /** Hours */
+            hours?: string | null;
+        };
         /**
          * ClinicPatientStatus
          * @enum {string}
@@ -3313,6 +3407,29 @@ export interface components {
             slug: string;
             /** Platform Fee Bps */
             platform_fee_bps: number;
+        };
+        /**
+         * ClinicPublicOut
+         * @description A clinic's public page: its branches and the verified physios patients can book there.
+         */
+        ClinicPublicOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Logo Url */
+            logo_url: string | null;
+            /** Phone */
+            phone: string | null;
+            /** Branches */
+            branches: components["schemas"]["ClinicBranchOut"][];
+            /** Physios */
+            physios: components["schemas"]["PhysioCard"][];
+            /** Specialities */
+            specialities: string[];
         };
         /** CodeOut */
         CodeOut: {
@@ -4491,6 +4608,11 @@ export interface components {
             fee_in_clinic_paise: number | null;
             /** Fee Online Paise */
             fee_online_paise: number | null;
+            /**
+             * Clinic Id
+             * Format: uuid
+             */
+            clinic_id: string;
             /** Clinic Name */
             clinic_name: string;
             branch: components["schemas"]["BranchBrief"];
@@ -4528,6 +4650,11 @@ export interface components {
             fee_in_clinic_paise: number | null;
             /** Fee Online Paise */
             fee_online_paise: number | null;
+            /**
+             * Clinic Id
+             * Format: uuid
+             */
+            clinic_id: string;
             /** Clinic Name */
             clinic_name: string;
             branch: components["schemas"]["BranchBrief"];
@@ -6397,6 +6524,7 @@ export interface operations {
                 q?: string | null;
                 mode?: components["schemas"]["ConsultMode"] | null;
                 min_rating?: number | null;
+                speciality?: string | null;
                 lat?: number | null;
                 lng?: number | null;
                 radius_km?: number | null;
@@ -6425,6 +6553,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    specialities_physios_specialities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
                 };
             };
         };
@@ -6482,6 +6630,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DayOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clinic_page_clinics__clinic_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                clinic_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClinicPublicOut"];
                 };
             };
             /** @description Validation Error */
@@ -6816,6 +6995,146 @@ export interface operations {
                 "X-Clinic-Id": string;
             };
             path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AvailabilityIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailabilityItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_team_profile_clinic_staff__member_id__physio_profile_get: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Clinic-Id": string;
+            };
+            path: {
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhysioProfileOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_team_profile_clinic_staff__member_id__physio_profile_put: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Clinic-Id": string;
+            };
+            path: {
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhysioProfileIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhysioProfileOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_team_availability_clinic_staff__member_id__availability_get: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Clinic-Id": string;
+            };
+            path: {
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailabilityItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_team_availability_clinic_staff__member_id__availability_put: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Clinic-Id": string;
+            };
+            path: {
+                member_id: string;
+            };
             cookie?: never;
         };
         requestBody: {

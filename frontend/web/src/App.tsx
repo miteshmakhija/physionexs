@@ -39,6 +39,7 @@ import FindPhysio from '@/pages/patient/FindPhysio'
 import PatientHome from '@/pages/patient/PatientHome'
 import PatientShell from '@/pages/patient/PatientShell'
 import PhysioProfile from '@/pages/patient/PhysioProfile'
+import ClinicPage from '@/pages/patient/ClinicPage'
 import Landing from '@/pages/public/Landing'
 import GoogleCallback from '@/pages/public/GoogleCallback'
 import { Privacy, Terms } from '@/pages/public/Legal'
@@ -67,6 +68,7 @@ const router = createBrowserRouter([
       { index: true, element: <PatientHome /> },
       { path: 'find', element: <FindPhysio /> },
       { path: 'physios/:id', element: <PhysioProfile /> },
+      { path: 'clinics/:id', element: <ClinicPage /> },
       { path: 'book/:id', element: <Book /> },
       { path: 'appointments/:id', element: <AppointmentDetail /> },
       { path: 'plan', element: <CarePlan /> },
@@ -101,6 +103,7 @@ const router = createBrowserRouter([
       { path: 'analytics', element: <Analytics /> },
       { path: 'profile', element: <ClinicProfile /> },
       { path: 'staff', element: <Staff /> },
+      { path: 'staff/:memberId/profile', element: <ProfileHours /> },
       { path: 'leave', element: <MyLeave /> },
       { path: 'security', element: <Security /> },
     ],

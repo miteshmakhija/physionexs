@@ -14,10 +14,22 @@ from app.models.engagement import Review
 from app.models.patient import Patient
 from app.models.scheduling import Availability, ConsultMode
 from app.models.user import User
-from app.schemas.booking import BranchBrief, DayOut, DirectoryPage, PhysioCard, PhysioDetail, ReviewOut, SlotOut
+from app.schemas.booking import (
+    BranchBrief,
+    ClinicBranchOut,
+    ClinicPublicOut,
+    DayOut,
+    DirectoryPage,
+    PhysioCard,
+    PhysioDetail,
+    ReviewOut,
+    SlotOut,
+)
 from app.services.slots import list_slots, next_available, physio_timezone
+from app.services.specialities import SPECIALITIES
 
 router = APIRouter(prefix="/physios", tags=["directory"])
+clinics_router = APIRouter(prefix="/clinics", tags=["directory"])
 
 
 def _distance_km(lat: float, lng: float):
@@ -42,6 +54,7 @@ def search(
     q: Annotated[str | None, Query(max_length=80)] = None,
     mode: ConsultMode | None = None,
     min_rating: Annotated[float | None, Query(ge=0, le=5)] = None,
+    speciality: Annotated[str | None, Query(max_length=60)] = None,
     lat: Annotated[float | None, Query(ge=-90, le=90)] = None,
     lng: Annotated[float | None, Query(ge=-180, le=180)] = None,
     radius_km: Annotated[float | None, Query(gt=0, le=500)] = None,
@@ -73,6 +86,8 @@ def search(
         conditions.append(PhysioProfile.offers_in_clinic.is_(True))
     if min_rating is not None:
         conditions.append(PhysioProfile.rating_avg >= min_rating)
+    if speciality:
+        conditions.append(PhysioProfile.specializations.any(speciality))
     if geo and radius_km:
         conditions.append(distance <= radius_km)
 
@@ -102,6 +117,12 @@ def search(
     )
     rows = db.execute(select(per_physio).order_by(*order, per_physio.c.uid).limit(limit).offset(offset)).all()
     return DirectoryPage(items=[_card(db, r.uid, r.bid, r.dist) for r in rows], total=total)
+
+
+@router.get("/specialities", response_model=list[str])
+def specialities() -> list[str]:
+    """The fixed speciality list physios choose from and patients browse by."""
+    return SPECIALITIES
 
 
 @router.get("/{physio_id}", response_model=PhysioDetail)
@@ -181,6 +202,7 @@ def _card(db: DB, physio_id: uuid.UUID, branch_id: uuid.UUID, dist: float | None
         offers_online=profile.offers_online,
         fee_in_clinic_paise=profile.fee_in_clinic_paise,
         fee_online_paise=profile.fee_online_paise,
+        clinic_id=clinic.id,
         clinic_name=clinic.name,
         branch=_branch(branch),
         distance_km=round(dist, 1) if dist is not None else None,
@@ -195,3 +217,29 @@ def _branch(b: Branch) -> BranchBrief:
 def _short_name(name: str) -> str:
     parts = name.split()
     return parts[0] if len(parts) == 1 else f"{parts[0]} {parts[-1][0]}."
+
+
+@clinics_router.get("/{clinic_id}", response_model=ClinicPublicOut)
+def clinic_page(clinic_id: uuid.UUID, db: DB) -> ClinicPublicOut:
+    """Public clinic page: active branches and the verified physios bookable there (grouped by speciality in the app)."""
+    clinic = db.get(Clinic, clinic_id)
+    if clinic is None or not clinic.is_active:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Clinic not found")
+    branches = list(db.scalars(select(Branch).where(Branch.clinic_id == clinic.id, Branch.is_active.is_(True)).order_by(Branch.name)))
+    # One row per physio: the first of this clinic's branches where they have hours.
+    rows = db.execute(
+        select(User.id, Branch.id)
+        .join(PhysioProfile, PhysioProfile.user_id == User.id)
+        .join(Availability, Availability.physio_user_id == User.id)
+        .join(Branch, Branch.id == Availability.branch_id)
+        .join(Clinic, Clinic.id == Branch.clinic_id)
+        .where(Clinic.id == clinic.id, _public_filter())
+        .ext(distinct_on(User.id))
+        .order_by(User.id, Branch.name)
+    ).all()
+    physios = sorted((_card(db, uid, bid, None) for uid, bid in rows), key=lambda c: (-c.rating_avg, c.full_name))
+    return ClinicPublicOut(
+        id=clinic.id, name=clinic.name, logo_url=clinic.logo_url, phone=clinic.phone,
+        branches=[ClinicBranchOut(**_branch(b).model_dump(), hours=b.hours) for b in branches],
+        physios=physios, specialities=SPECIALITIES,
+    )
