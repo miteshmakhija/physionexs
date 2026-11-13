@@ -19,6 +19,18 @@ interface RxSnapshot {
   physio: { name: string; qualification?: string | null; registration_no?: string | null; council?: string | null }
   patient: { name: string; age?: number | null; sex?: string | null; phone?: string | null }
   diagnosis: { condition: string; detail?: string | null }
+  // From the latest signed consultation; absent on prescriptions issued before these were added.
+  assessment?: {
+    title?: string | null
+    date: string
+    pain_score?: number | null
+    first_pain_score?: number | null
+    complaints?: string | null
+    evaluation?: string | null
+    assessment?: string | null
+    treatment?: string | null
+  } | null
+  plan?: { goal?: string | null; sessions_planned?: number | null; ends_on?: string | null }
   medications: { name: string; dose?: string | null; frequency: string; timing?: string | null; duration?: string | null; instructions?: string | null }[]
   exercises: { name: string; detail: string; notes?: string | null }[]
   tests: string[]
@@ -49,6 +61,12 @@ export function PoweredBy({ className }: { className?: string }) {
 /** A prescription on the clinic's letterhead. Printable: the page's print CSS hides everything else. */
 export function RxDocument({ rx }: { rx: Schemas['PrescriptionOut'] }) {
   const s = rx.snapshot as unknown as RxSnapshot
+  const a = s.assessment
+  const goal = s.plan?.goal
+  const sessions = [
+    s.plan?.sessions_planned ? `${s.plan.sessions_planned} sessions` : null,
+    s.plan?.ends_on ? `until ${shortDate(s.plan.ends_on)}` : null,
+  ].filter(Boolean).join(' · ')
   return (
     <article className="rx-document mx-auto max-w-[800px] border border-line bg-white p-8 text-[13.5px] text-ink print:border-0 print:p-0 sm:p-12">
       <header className="flex items-start justify-between gap-6 border-b-2 border-ink pb-5">
@@ -71,13 +89,34 @@ export function RxDocument({ rx }: { rx: Schemas['PrescriptionOut'] }) {
         <Meta label="Date" value={dayLabel(rx.issued_at)} />
       </section>
 
-      <section className="py-4">
-        <p className="eyebrow">Diagnosis</p>
-        <p className="mt-1 text-[15px] font-semibold">
-          {s.diagnosis.condition}
-          {s.diagnosis.detail && <span className="font-normal text-muted"> — {s.diagnosis.detail}</span>}
-        </p>
+      <section className="flex flex-wrap items-start justify-between gap-6 py-4">
+        <div className="min-w-0">
+          <p className="eyebrow">Diagnosis</p>
+          <p className="mt-1 text-[15px] font-semibold">
+            {s.diagnosis.condition}
+            {s.diagnosis.detail && <span className="font-normal text-muted"> — {s.diagnosis.detail}</span>}
+          </p>
+        </div>
+        {a?.pain_score != null && <PainScore score={a.pain_score} first={a.first_pain_score} />}
       </section>
+
+      {a && (a.complaints || a.evaluation || a.assessment) && (
+        <section className="space-y-4 border-t border-line py-4">
+          <p className="text-[12px] text-muted">Clinical findings · {a.title ?? 'Consultation'}, {shortDate(a.date)}</p>
+          <RxText label="Chief complaints & history" text={a.complaints} />
+          <RxText label="Evaluation" text={a.evaluation} />
+          <RxText label="Clinical assessment" text={a.assessment} />
+        </section>
+      )}
+
+      {(goal || sessions || a?.treatment) && (
+        <section className="space-y-3 border-t border-line py-4">
+          <p className="eyebrow">Goals &amp; treatment plan</p>
+          {goal && <p><span className="text-muted">Goals: </span>{goal}</p>}
+          {sessions && <p><span className="text-muted">Plan: </span>{sessions}</p>}
+          {a?.treatment && <p className="whitespace-pre-line">{a.treatment}</p>}
+        </section>
+      )}
 
       {s.medications.length > 0 && (
         <section className="py-4">
@@ -143,6 +182,30 @@ export function RxDocument({ rx }: { rx: Schemas['PrescriptionOut'] }) {
         </div>
       </footer>
     </article>
+  )
+}
+
+/** Pain on the 0–10 scale as a number and a ten-step bar (prints in black and white). */
+function PainScore({ score, first }: { score: number; first?: number | null }) {
+  return (
+    <div className="shrink-0 text-right">
+      <p className="eyebrow">Pain score</p>
+      <p className="mt-1 text-[22px] font-bold leading-none tabular-nums">{score}<span className="text-[13px] font-medium text-muted">/10</span></p>
+      <div className="mt-1.5 flex justify-end gap-0.5" aria-hidden>
+        {Array.from({ length: 10 }, (_, i) => <span key={i} className={cx('h-1.5 w-2.5', i < score ? 'bg-ink' : 'bg-line-strong')} />)}
+      </div>
+      {first != null && <p className="mt-1 text-[12px] text-muted">from {first}/10 at first visit</p>}
+    </div>
+  )
+}
+
+function RxText({ label, text }: { label: string; text?: string | null }) {
+  if (!text) return null
+  return (
+    <div>
+      <p className="eyebrow mb-1">{label}</p>
+      <p className="whitespace-pre-line">{text}</p>
+    </div>
   )
 }
 

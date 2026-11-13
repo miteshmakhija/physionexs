@@ -401,6 +401,18 @@ def update_test(test_id: uuid.UUID, body: TestOrderUpdate, member: Clinician, db
 # ── Prescriptions ───────────────────────────────────────────────────────────
 
 
+def _rx_assessment(c: Consultation | None, first_pain: int | None) -> dict | None:
+    """What the prescription prints from the latest signed note: pain score and the S/O/A/P text the physio signed."""
+    if c is None:
+        return None
+    text = lambda v: v.strip() if v and v.strip() else None  # noqa: E731
+    return {
+        "title": c.title, "date": c.created_at.date().isoformat(),
+        "pain_score": c.pain_vas, "first_pain_score": first_pain if first_pain is not None and first_pain != c.pain_vas else None,
+        "complaints": text(c.subjective), "evaluation": text(c.objective), "assessment": text(c.assessment), "treatment": text(c.plan),
+    }
+
+
 @router.post("/care-plans/{plan_id}/prescriptions", response_model=PrescriptionOut, status_code=status.HTTP_201_CREATED)
 def issue_prescription(plan_id: uuid.UUID, member: Clinician, user: CurrentUser, db: DB, request: Request) -> PrescriptionOut:
     """Freeze the current plan into a numbered prescription (what gets printed and shown in the app)."""
@@ -412,7 +424,11 @@ def issue_prescription(plan_id: uuid.UUID, member: Clinician, user: CurrentUser,
     physio = db.get(User, user.id)
     profile = db.scalar(select(PhysioProfile).where(PhysioProfile.user_id == user.id))
     out = plan_out(db, plan)
-    latest = db.scalar(select(Consultation).where(Consultation.clinic_patient_id == cp.id).order_by(Consultation.created_at.desc()).limit(1))
+    # Clinical findings come from the latest signed note only; drafts are never printed.
+    latest = db.scalar(select(Consultation).where(Consultation.clinic_patient_id == cp.id, Consultation.signed_at.is_not(None))
+                       .order_by(Consultation.created_at.desc()).limit(1))
+    first_pain = db.scalar(select(Consultation.pain_vas).where(Consultation.clinic_patient_id == cp.id, Consultation.pain_vas.is_not(None))
+                           .order_by(Consultation.created_at).limit(1))
     now = datetime.now(UTC)
     snapshot = {
         "clinic": {"name": clinic.name, "logo_url": clinic.logo_url, "phone": clinic.phone, "email": clinic.email, "gstin": clinic.gstin,
@@ -421,6 +437,8 @@ def issue_prescription(plan_id: uuid.UUID, member: Clinician, user: CurrentUser,
                    "registration_no": profile.registration_no if profile else None, "council": profile.council if profile else None},
         "patient": {"name": patient.full_name, "age": age_of(patient.date_of_birth), "sex": patient.sex.value if patient.sex else None, "phone": patient.phone},
         "diagnosis": {"condition": plan.condition, "detail": plan.condition_detail},
+        "assessment": _rx_assessment(latest, first_pain),
+        "plan": {"goal": plan.goal, "sessions_planned": plan.sessions_planned, "ends_on": plan.ends_on.isoformat() if plan.ends_on else None},
         "medications": [{"name": m.name, "dose": m.dose, "frequency": m.frequency, "timing": m.timing,
                          "duration": f"{m.duration_days} days" if m.duration_days else None, "instructions": m.instructions} for m in out.medications],
         "exercises": [{"name": e.name, "detail": exercise_detail_text(e.sets, e.reps, e.hold_seconds, e.frequency.value), "notes": e.notes} for e in out.exercises],

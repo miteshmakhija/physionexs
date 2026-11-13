@@ -128,3 +128,37 @@ def test_signed_knee_assessment_feeds_recovery_twin(env):
     bad = {**form, "sections": {**KNEE_SECTIONS, "rom": {"degrees": {"flexion": {"right": 175}}}}}
     r = c.post(f"/clinic/patients/{cp_id}/consultations", headers=h, json={"assessment_form": bad, "sign": True})
     assert r.status_code == 422 and "Knee flexion" in r.json()["detail"]
+
+
+def test_prescription_prints_latest_signed_findings(env):
+    from datetime import UTC, datetime, timedelta
+
+    from app.models import Consultation
+
+    c, h, cp_id, _clinic, db = env
+
+    def age(note_id: str, days: int) -> None:
+        # Everything in this rolled-back test shares one transaction timestamp, so spread the notes out explicitly.
+        db.get(Consultation, note_id).created_at = datetime.now(UTC) - timedelta(days=days)
+        db.flush()
+
+    first = {"subjective": "Low back pain 3 weeks", "objective": "Lumbar flexion restricted", "assessment": "Mechanical LBP", "plan": "Core work", "pain_vas": 7}
+    r = c.post(f"/clinic/patients/{cp_id}/consultations", headers=h, json={**first, "sign": True})
+    assert r.status_code == 201
+    age(r.json()["id"], 14)
+    later = {"subjective": "Better", "objective": "Flexion full, mild pain at end range", "assessment": "Improving LBP", "plan": "Progress loading", "pain_vas": 3}
+    r = c.post(f"/clinic/patients/{cp_id}/consultations", headers=h, json={**later, "sign": True})
+    assert r.status_code == 201
+    age(r.json()["id"], 2)
+    # An unsigned draft afterwards is never printed.
+    c.post(f"/clinic/patients/{cp_id}/consultations", headers=h, json={"assessment": "DRAFT ONLY", "pain_vas": 9})
+
+    plan = c.post(f"/clinic/patients/{cp_id}/care-plans", headers=h,
+                  json={"condition": "Low back pain", "goal": "Pain-free sitting", "sessions_planned": 12, "ends_on": "2026-12-31"}).json()
+    rx = c.post(f"/clinic/care-plans/{plan['id']}/prescriptions", headers=h)
+    assert rx.status_code == 201, rx.text
+    s = rx.json()["snapshot"]
+    assert s["assessment"]["pain_score"] == 3 and s["assessment"]["first_pain_score"] == 7
+    assert s["assessment"]["assessment"] == "Improving LBP" and s["assessment"]["evaluation"].startswith("Flexion full")
+    assert s["assessment"]["complaints"] == "Better" and s["assessment"]["treatment"] == "Progress loading"
+    assert s["plan"] == {"goal": "Pain-free sitting", "sessions_planned": 12, "ends_on": "2026-12-31"}

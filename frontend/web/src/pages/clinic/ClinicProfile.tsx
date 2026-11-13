@@ -144,7 +144,7 @@ function Branches({ clinicId }: { clinicId: string }) {
             <div className="min-w-0 flex-1">
               <p className="font-semibold">{b.name} <span className="eyebrow ml-2">{b.is_active ? 'Active' : 'Closed'}</span></p>
               <p className="text-[13px] text-muted">{[b.area, b.city].filter(Boolean).join(', ')}{b.hours ? ` · ${b.hours}` : ''}</p>
-              <p className="text-[13px] text-muted">{[b.lead_name ? `Lead: ${b.lead_name}` : null, `${b.staff_count} staff`, `${b.therapy_rooms} therapy room${b.therapy_rooms === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</p>
+              <p className="text-[13px] text-muted">{[b.lead_name ? `Lead: ${b.lead_name}` : null, `${b.staff_count} staff`].filter(Boolean).join(' · ')}</p>
             </div>
             <button className="eyebrow !text-ink hover:underline" onClick={() => setEditing(b)}>Configure</button>
           </li>
@@ -164,14 +164,13 @@ function BranchForm({ branch, clinicId, onDone, onCancel }: { branch: Branch | n
     },
     onSuccess: onDone,
   })
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: k === 'therapy_rooms' ? Number(e.target.value) || 1 : e.target.value })
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
   return (
     <form className="mb-4 grid gap-3 border border-line p-4 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
       <Field label="Branch name"><Input value={f.name} onChange={set('name')} required minLength={2} /></Field>
       <Field label="Area"><Input value={f.area} onChange={set('area')} /></Field>
       <Field label="City"><Input value={f.city} onChange={set('city')} required /></Field>
-      <div className="sm:col-span-2"><Field label="Address"><Input value={f.address} onChange={set('address')} /></Field></div>
-      <Field label="Therapy rooms"><Input type="number" min={1} value={f.therapy_rooms} onChange={set('therapy_rooms')} /></Field>
+      <div className="sm:col-span-3"><Field label="Address"><Input value={f.address} onChange={set('address')} /></Field></div>
       <div className="sm:col-span-2"><Field label="Opening hours (shown to patients)"><Input value={f.hours} onChange={set('hours')} /></Field></div>
       {branch && (
         <Field label="Status">
