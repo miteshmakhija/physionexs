@@ -77,7 +77,7 @@ export default function ClinicShell() {
       </div>
     ) : me?.physio_verification === 'rejected' ? (
       <div className="mb-6">
-        <Alert>We couldn't verify your council registration. Please contact support.</Alert>
+        <Alert>We couldn't verify your council registration. <Link to="/clinic/hours" className="font-semibold underline">See why and resubmit →</Link></Alert>
       </div>
     ) : null
 

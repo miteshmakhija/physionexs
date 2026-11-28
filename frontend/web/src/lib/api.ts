@@ -21,6 +21,14 @@ export class ApiError extends Error {
 let accessToken: string | null = null
 let refreshing: Promise<TokenOut | null> | null = null
 let onSessionChange: (me: Me | null) => void = () => {}
+// Super Admin step-up: a fresh authenticator code unlocks sensitive actions for 10 minutes (kept in memory only).
+let stepUp: { token: string; until: number } | null = null
+let askForCode: () => Promise<string | null> = async () => window.prompt('Enter the 6-digit code from your authenticator app to confirm:')?.trim() || null
+
+/** Replace the default code prompt (window.prompt) with your own dialog. */
+export function setStepUpPrompt(fn: () => Promise<string | null>) {
+  askForCode = fn
+}
 
 export function setSessionListener(fn: (me: Me | null) => void) {
   onSessionChange = fn
@@ -28,6 +36,7 @@ export function setSessionListener(fn: (me: Me | null) => void) {
 
 export function applyTokens(tokens: TokenOut | null) {
   accessToken = tokens?.access_token ?? null
+  if (!tokens) stepUp = null
   onSessionChange(tokens?.user ?? null)
 }
 
@@ -72,12 +81,23 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
     if (qs.size) path += `?${qs}`
   }
 
+  if (stepUp && stepUp.until > Date.now()) headers.set('X-Step-Up', stepUp.token)
   let res = await raw(path, req)
   if (res.status === 401 && accessToken && !path.startsWith('/auth/')) {
     if (await refreshSession()) res = await raw(path, req)
   }
   if (res.status === 204) return undefined as T
-  const body = await res.json().catch(() => null)
+  let body = await res.json().catch(() => null)
+  if (res.status === 403 && body?.detail === 'step_up_required') {
+    const code = await askForCode()
+    if (!code) throw new ApiError(403, 'Cancelled: this action needs a code from your authenticator app.')
+    const s = await api<{ token: string; expires_in: number }>('/auth/step-up', { method: 'POST', json: { code } })
+    stepUp = { token: s.token, until: Date.now() + (s.expires_in - 30) * 1000 }
+    headers.set('X-Step-Up', s.token)
+    res = await raw(path, req)
+    if (res.status === 204) return undefined as T
+    body = await res.json().catch(() => null)
+  }
   if (!res.ok) throw new ApiError(res.status, body?.detail ?? res.statusText)
   return body as T
 }

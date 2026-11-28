@@ -10,12 +10,14 @@ from sqlalchemy.orm import Session
 
 from app.core.security import decode_access_token
 from app.db.session import get_db
-from app.models.clinic import ClinicMember, MembershipRole
+from app.models.clinic import Clinic, ClinicMember, MembershipRole
 from app.models.user import User, UserRole
 
 DB = Annotated[Session, Depends(get_db)]
 
 _bearer = HTTPBearer(auto_error=False)
+
+CLINIC_SUSPENDED = "This clinic's Physionexs account is suspended. Please contact Physionexs support."
 
 # All a temporary password allows: load your account and choose a new password (refresh and logout don't need a user).
 TEMPORARY_PASSWORD_ROUTES = {"/auth/me", "/auth/password/change"}
@@ -66,13 +68,16 @@ def require_clinic_member(*roles: MembershipRole) -> Callable[..., ClinicMember]
         user: CurrentUser,
         x_clinic_id: Annotated[uuid.UUID, Header(alias="X-Clinic-Id")],
     ) -> ClinicMember:
-        member = db.scalar(
-            select(ClinicMember).where(
+        row = db.execute(
+            select(ClinicMember, Clinic.is_active).join(Clinic, Clinic.id == ClinicMember.clinic_id).where(
                 ClinicMember.clinic_id == x_clinic_id,
                 ClinicMember.user_id == user.id,
                 ClinicMember.is_active.is_(True),
             )
-        )
+        ).first()
+        if row is not None and not row[1]:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, CLINIC_SUSPENDED)
+        member = row[0] if row else None
         if member is None or member.role not in allowed:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "No access to this clinic")
         return member
@@ -109,3 +114,26 @@ def require_admin(user: CurrentUser) -> User:
 
 
 AdminUser = Annotated[User, Depends(require_admin)]
+
+STEP_UP_REQUIRED = "step_up_required"
+
+
+def require_step_up(admin: AdminUser, x_step_up: Annotated[str | None, Header(alias="X-Step-Up")] = None) -> User:
+    """A sensitive admin action: needs an authenticator code confirmed in the last 10 minutes (POST /auth/step-up).
+
+    Skipped only where 2FA isn't on yet, which production never allows for Super Admin (see require_admin).
+    """
+    if not admin.totp_enabled:
+        return admin
+    from app.core.security import decode_purpose_token
+
+    try:
+        claims = decode_purpose_token(x_step_up or "", "step_up")
+    except jwt.PyJWTError:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, STEP_UP_REQUIRED)
+    if claims.get("uid") != str(admin.id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, STEP_UP_REQUIRED)
+    return admin
+
+
+SteppedUpAdmin = Annotated[User, Depends(require_step_up)]

@@ -543,6 +543,53 @@
         ]
       }
     },
+    "/auth/step-up": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Step Up",
+        "description": "Super Admin confirms a fresh authenticator code; for 10 minutes sensitive admin actions are allowed.",
+        "operationId": "step_up_auth_step_up_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpCodeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StepUpOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/auth/password/forgot": {
       "post": {
         "tags": [
@@ -2492,6 +2539,22 @@
               "format": "uuid",
               "title": "User Id"
             }
+          },
+          {
+            "name": "X-Step-Up",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Step-Up"
+            }
           }
         ],
         "responses": {
@@ -2539,6 +2602,22 @@
               "type": "string",
               "format": "uuid",
               "title": "User Id"
+            }
+          },
+          {
+            "name": "X-Step-Up",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Step-Up"
             }
           }
         ],
@@ -2727,6 +2806,22 @@
               "type": "string",
               "format": "uuid",
               "title": "Clinic Id"
+            }
+          },
+          {
+            "name": "X-Step-Up",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Step-Up"
             }
           }
         ],
@@ -2925,6 +3020,22 @@
               "type": "string",
               "title": "Key"
             }
+          },
+          {
+            "name": "X-Step-Up",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Step-Up"
+            }
           }
         ],
         "requestBody": {
@@ -3080,6 +3191,64 @@
         }
       }
     },
+    "/admin/records/{key}/{record_id}/contact": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Reveal Contact",
+        "description": "Unmask one person's phone and email. Every reveal goes in the audit log.",
+        "operationId": "reveal_contact_admin_records__key___record_id__contact_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          },
+          {
+            "name": "record_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Record Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/records/{key}/{record_id}/action": {
       "post": {
         "tags": [
@@ -3110,6 +3279,22 @@
               "type": "string",
               "format": "uuid",
               "title": "Record Id"
+            }
+          },
+          {
+            "name": "X-Step-Up",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Step-Up"
             }
           }
         ],
@@ -13159,6 +13344,38 @@
         ],
         "title": "ConsultationOut"
       },
+      "ContactOut": {
+        "properties": {
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          }
+        },
+        "type": "object",
+        "required": [
+          "phone",
+          "email"
+        ],
+        "title": "ContactOut"
+      },
       "CoreGrade": {
         "type": "string",
         "enum": [
@@ -17040,6 +17257,17 @@
           "verification_status": {
             "type": "string",
             "title": "Verification Status"
+          },
+          "rejection_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejection Reason"
           }
         },
         "type": "object",
@@ -18064,6 +18292,19 @@
           },
           "value": {
             "title": "Value"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           }
         },
         "type": "object",
@@ -18107,6 +18348,11 @@
             },
             "type": "array",
             "title": "Actions"
+          },
+          "masked": {
+            "type": "boolean",
+            "title": "Masked",
+            "default": false
           }
         },
         "type": "object",
@@ -19299,6 +19545,24 @@
         "type": "object",
         "title": "StaffUpdate"
       },
+      "StepUpOut": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "title": "Token"
+          },
+          "expires_in": {
+            "type": "integer",
+            "title": "Expires In"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "expires_in"
+        ],
+        "title": "StepUpOut"
+      },
       "SubscriptionKpis": {
         "properties": {
           "mrr_paise": {
@@ -19551,6 +19815,18 @@
             "maximum": 5000.0,
             "minimum": 0.0,
             "title": "Platform Fee Bps"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           }
         },
         "type": "object",

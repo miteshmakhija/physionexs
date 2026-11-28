@@ -11,7 +11,7 @@ from sqlalchemy import delete, select
 from app.core.deps import DB, CurrentUser, require_clinic_member
 from app.schemas.auth import VerificationIn
 from app.models.billing import Payment, PaymentStatus
-from app.models.clinic import Branch, ClinicMember, MembershipRole, PhysioProfile
+from app.models.clinic import Branch, ClinicMember, MembershipRole, PhysioProfile, VerificationStatus
 from app.models.patient import Patient
 from app.models.scheduling import Appointment, AppointmentStatus, Availability
 from app.models.user import User
@@ -75,6 +75,7 @@ def _profile_out(p: PhysioProfile) -> PhysioProfileOut:
         registration_no=p.registration_no,
         council=p.council,
         verification_status=p.verification_status.value,
+        rejection_reason=p.rejection_reason,
     )
 
 
@@ -130,10 +131,15 @@ def _save_hours(db: DB, physio_user_id: uuid.UUID, body: AvailabilityIn, actor: 
 @router.post("/verification", response_model=PhysioProfileOut, status_code=status.HTTP_201_CREATED)
 def submit_verification(body: VerificationIn, member: Clinician, user: CurrentUser, db: DB, request: Request) -> PhysioProfileOut:
     """Council registration for someone who skipped it at sign-up. The profile goes live once a Super Admin verifies it."""
-    if db.scalar(select(PhysioProfile.id).where(PhysioProfile.user_id == user.id)):
+    profile = db.scalar(select(PhysioProfile).where(PhysioProfile.user_id == user.id))
+    if profile is not None and profile.verification_status != VerificationStatus.REJECTED:
         raise HTTPException(status.HTTP_409_CONFLICT, "Your registration is already on file")
-    profile = PhysioProfile(user_id=user.id, registration_no=body.registration_no.strip(), council=body.council, qualification=body.qualification)
-    db.add(profile)
+    if profile is None:
+        profile = PhysioProfile(user_id=user.id, registration_no=body.registration_no.strip(), council=body.council, qualification=body.qualification)
+        db.add(profile)
+    else:  # rejected before: corrected details go back in the queue
+        profile.registration_no, profile.council, profile.qualification = body.registration_no.strip(), body.council, body.qualification
+        profile.verification_status, profile.rejection_reason, profile.verified_at, profile.verified_by = VerificationStatus.PENDING, None, None, None
     db.flush()
     audit.record(db, action="create", entity="physio_profile", entity_id=profile.id, actor_user_id=user.id, clinic_id=member.clinic_id, summary="Submitted for verification", request=request)
     db.commit()

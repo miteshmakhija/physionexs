@@ -133,17 +133,17 @@ def test_settings_validation_and_effect(env):
 def test_records_actions(env):
     c, a = env["c"], env["admin"]
     cols = {x["key"]: x for x in c.get("/admin/records", headers=a).json()}
-    assert cols["clinics"]["count"] >= 3 and "set_fee" in cols["clinics"]["actions"]
+    assert cols["clinics"]["count"] >= 3 and "set_fee" not in cols["clinics"]["actions"]  # the fee is set under Subscriptions
     patients = c.get("/admin/records/patients", headers=a, params={"q": "Aarav"}).json()
     assert patients["total"] == 1 and patients["rows"][0]["active"] is True
 
     uid = env["patient_user_id"]
     assert c.post(f"/admin/records/patients/{uid}/action", headers=a, json={"action": "set_fee"}).status_code == 400
-    assert c.post(f"/admin/records/patients/{uid}/action", headers=a, json={"action": "deactivate"}).status_code == 200
+    assert c.post(f"/admin/records/patients/{uid}/action", headers=a, json={"action": "deactivate", "reason": "Test"}).status_code == 200
     assert c.get("/auth/me", headers=env["patient"]).status_code == 401
     assert c.post("/auth/refresh", json={"refresh_token": env["patient_refresh"]}).status_code == 401  # sessions revoked
     assert c.post(f"/admin/records/patients/{uid}/action", headers=a, json={"action": "activate"}).status_code == 200
-    assert c.post(f"/admin/records/staff/{env['admin_id']}/action", headers=a, json={"action": "deactivate"}).status_code == 409
+    assert c.post(f"/admin/records/staff/{env['admin_id']}/action", headers=a, json={"action": "deactivate", "reason": "Test"}).status_code == 409
 
     review = c.get("/admin/records/reviews", headers=a).json()["rows"][0]
     c.post(f"/admin/records/reviews/{review['id']}/action", headers=a, json={"action": "hide"})
@@ -152,8 +152,7 @@ def test_records_actions(env):
     assert c.get(f"/physios/{env['physio_id']}").json()["reviews_count"] == 1
 
     clinic = next(r for r in c.get("/admin/records/clinics", headers=a).json()["rows"] if r["name"].startswith("NeuroMove"))
-    assert c.post(f"/admin/records/clinics/{clinic['id']}/action", headers=a, json={"action": "set_fee", "value": 999}).status_code == 422
-    c.post(f"/admin/records/clinics/{clinic['id']}/action", headers=a, json={"action": "deactivate"})
+    c.post(f"/admin/records/clinics/{clinic['id']}/action", headers=a, json={"action": "deactivate", "reason": "Test"})
     assert "Dr. Rohan Mehta" not in {p["full_name"] for p in c.get("/physios", params={"city": "Pune"}).json()["items"]}
     c.post(f"/admin/records/clinics/{clinic['id']}/action", headers=a, json={"action": "activate"})
 

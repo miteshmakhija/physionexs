@@ -8,10 +8,10 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.deps import can_treat
-from app.core.security import create_access_token, new_refresh_token
+from app.core.security import create_access_token, new_refresh_token, totp_step
 from app.models.clinic import Clinic, ClinicMember, MembershipRole, PhysioProfile
 from app.models.patient import Patient
-from app.models.user import RefreshToken, User
+from app.models.user import RefreshToken, User, UserRole
 from app.schemas.auth import ClinicInviteOut, MembershipOut, MeOut, TokenOut
 
 settings = get_settings()
@@ -23,7 +23,7 @@ def build_me(db: Session, user: User) -> MeOut:
     rows = db.execute(
         select(ClinicMember, Clinic.name, Clinic.twin_pilot, Clinic.ai_assist)
         .join(Clinic, Clinic.id == ClinicMember.clinic_id)
-        .where(ClinicMember.user_id == user.id, ClinicMember.is_active.is_(True))
+        .where(ClinicMember.user_id == user.id, ClinicMember.is_active.is_(True), Clinic.is_active.is_(True))
         # The console opens the first one: their own clinic, else the one they joined first, so accepting an invite
         # never moves them to a different clinic.
         .order_by((ClinicMember.role == MembershipRole.OWNER).desc(), ClinicMember.created_at)
@@ -55,6 +55,23 @@ def build_me(db: Session, user: User) -> MeOut:
     )
 
 
+ADMIN_SESSION = timedelta(hours=12)
+
+
+def session_length(user: User) -> timedelta:
+    """Super Admin is signed out after 12 hours without use; everyone else after the usual 30 days."""
+    return ADMIN_SESSION if user.role == UserRole.SUPER_ADMIN else timedelta(days=settings.refresh_token_days)
+
+
+def check_totp(user: User, code: str | None) -> bool:
+    """Accept an authenticator code once. Remembers its step on the user (saved with the caller's commit)."""
+    step = totp_step(user.totp_secret, code, user.totp_last_step)
+    if step is None:
+        return False
+    user.totp_last_step = step
+    return True
+
+
 def is_web_client(request: Request) -> bool:
     return request.headers.get("x-client") == "web"
 
@@ -65,7 +82,7 @@ def issue_tokens(db: Session, user: User, request: Request, response: Response) 
         RefreshToken(
             user_id=user.id,
             token_hash=digest,
-            expires_at=datetime.now(UTC) + timedelta(days=settings.refresh_token_days),
+            expires_at=datetime.now(UTC) + session_length(user),
             user_agent=(request.headers.get("user-agent") or "")[:300],
         )
     )
@@ -74,7 +91,7 @@ def issue_tokens(db: Session, user: User, request: Request, response: Response) 
 
     web = is_web_client(request)
     if web:
-        set_refresh_cookie(response, raw)
+        set_refresh_cookie(response, raw, session_length(user))
     return TokenOut(
         access_token=create_access_token(user.id, user.role.value),
         refresh_token=None if web else raw,
@@ -83,11 +100,11 @@ def issue_tokens(db: Session, user: User, request: Request, response: Response) 
     )
 
 
-def set_refresh_cookie(response: Response, raw: str) -> None:
+def set_refresh_cookie(response: Response, raw: str, ttl: timedelta | None = None) -> None:
     response.set_cookie(
         REFRESH_COOKIE,
         raw,
-        max_age=settings.refresh_token_days * 86400,
+        max_age=int((ttl or timedelta(days=settings.refresh_token_days)).total_seconds()),
         httponly=True,
         secure=not settings.is_dev,
         samesite="lax",

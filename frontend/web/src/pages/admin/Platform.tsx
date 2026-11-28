@@ -190,11 +190,16 @@ export function AdminSubscriptions() {
 
 function EditRow({ row, onDone }: { row: Schemas['SubscriptionRow']; onDone: () => void }) {
   const [f, setF] = useState({ plan: row.plan, price: String(row.price_paise / 100), status: row.status, due: row.current_period_end?.slice(0, 10) ?? '', fee: String(row.platform_fee_bps) })
+  const billingChanged = f.plan !== row.plan || Math.round(Number(f.price) * 100) !== row.price_paise || Number(f.fee) !== row.platform_fee_bps
   const save = useMutation({
-    mutationFn: () => api(`/admin/subscriptions/${row.clinic_id}`, {
-      method: 'PUT',
-      json: { plan: f.plan, price_paise: Math.round(Number(f.price) * 100), status: f.status, platform_fee_bps: Number(f.fee), current_period_end: f.due ? `${f.due}T18:29:59Z` : null },
-    }),
+    mutationFn: () => {
+      // The owner is emailed when what they pay changes; the note goes with it and into the audit log.
+      const reason = billingChanged ? window.prompt('Note for the clinic owner (optional). They’re emailed about the change.')?.trim() || null : null
+      return api(`/admin/subscriptions/${row.clinic_id}`, {
+        method: 'PUT',
+        json: { plan: f.plan, price_paise: Math.round(Number(f.price) * 100), status: f.status, platform_fee_bps: Number(f.fee), current_period_end: f.due ? `${f.due}T18:29:59Z` : null, reason },
+      })
+    },
     onSuccess: onDone,
   })
   return (

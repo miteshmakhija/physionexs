@@ -250,6 +250,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/step-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Step Up
+         * @description Super Admin confirms a fresh authenticator code; for 10 minutes sensitive admin actions are allowed.
+         */
+        post: operations["step_up_auth_step_up_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/password/forgot": {
         parameters: {
             query?: never;
@@ -978,6 +998,26 @@ export interface paths {
         get: operations["records_admin_records__key__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/records/{key}/{record_id}/contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reveal Contact
+         * @description Unmask one person's phone and email. Every reveal goes in the audit log.
+         */
+        post: operations["reveal_contact_admin_records__key___record_id__contact_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3858,6 +3898,13 @@ export interface components {
              */
             created_at: string;
         };
+        /** ContactOut */
+        ContactOut: {
+            /** Phone */
+            phone: string | null;
+            /** Email */
+            email: string | null;
+        };
         /**
          * CoreGrade
          * @enum {string}
@@ -5144,6 +5191,8 @@ export interface components {
             council: string | null;
             /** Verification Status */
             verification_status: string;
+            /** Rejection Reason */
+            rejection_reason?: string | null;
         };
         /** PhysioRegisterIn */
         PhysioRegisterIn: {
@@ -5492,6 +5541,8 @@ export interface components {
             action: string;
             /** Value */
             value?: unknown;
+            /** Reason */
+            reason?: string | null;
         };
         /** RecordsPage */
         RecordsPage: {
@@ -5509,6 +5560,11 @@ export interface components {
             total: number;
             /** Actions */
             actions: string[];
+            /**
+             * Masked
+             * @default false
+             */
+            masked: boolean;
         };
         /** RecoveryDayOut */
         RecoveryDayOut: {
@@ -5877,6 +5933,13 @@ export interface components {
             /** Clinical Access */
             clinical_access?: boolean | null;
         };
+        /** StepUpOut */
+        StepUpOut: {
+            /** Token */
+            token: string;
+            /** Expires In */
+            expires_in: number;
+        };
         /** SubscriptionKpis */
         SubscriptionKpis: {
             /** Mrr Paise */
@@ -5957,6 +6020,8 @@ export interface components {
             current_period_end?: string | null;
             /** Platform Fee Bps */
             platform_fee_bps: number;
+            /** Reason */
+            reason?: string | null;
         };
         /** SuggestionApproveIn */
         SuggestionApproveIn: {
@@ -6818,6 +6883,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    step_up_auth_step_up_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpCodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepUpOut"];
                 };
             };
             /** @description Validation Error */
@@ -7938,7 +8036,9 @@ export interface operations {
     approve_admin_verifications__user_id__approve_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Step-Up"?: string | null;
+            };
             path: {
                 user_id: string;
             };
@@ -7969,7 +8069,9 @@ export interface operations {
     reject_admin_verifications__user_id__reject_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Step-Up"?: string | null;
+            };
             path: {
                 user_id: string;
             };
@@ -8086,7 +8188,9 @@ export interface operations {
     update_subscription_admin_subscriptions__clinic_id__put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Step-Up"?: string | null;
+            };
             path: {
                 clinic_id: string;
             };
@@ -8176,7 +8280,9 @@ export interface operations {
     update_setting_admin_settings__key__put: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-Step-Up"?: string | null;
+            };
             path: {
                 key: string;
             };
@@ -8265,10 +8371,44 @@ export interface operations {
             };
         };
     };
-    record_action_admin_records__key___record_id__action_post: {
+    reveal_contact_admin_records__key___record_id__contact_post: {
         parameters: {
             query?: never;
             header?: never;
+            path: {
+                key: string;
+                record_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_action_admin_records__key___record_id__action_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Step-Up"?: string | null;
+            };
             path: {
                 key: string;
                 record_id: string;

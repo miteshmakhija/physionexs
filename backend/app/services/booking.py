@@ -52,7 +52,8 @@ def create_booking(
     if pay_at_clinic and redeem_points:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Health Points can be redeemed only when paying online")
     profile = db.scalar(select(PhysioProfile).where(PhysioProfile.user_id == physio_user_id))
-    if profile is None or profile.verification_status != VerificationStatus.APPROVED:
+    physio = db.get(User, physio_user_id)
+    if profile is None or profile.verification_status != VerificationStatus.APPROVED or physio is None or not physio.is_active:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Physiotherapist not found")
     if mode == ConsultMode.ONLINE and not profile.offers_online:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "This physiotherapist doesn't offer online consultations")
@@ -64,8 +65,8 @@ def create_booking(
 
     if branch_id is None:
         # The physio's branches that have hours: with more than one, the patient must say which.
-        branches = set(db.scalars(select(Availability.branch_id).join(Branch, Branch.id == Availability.branch_id).where(
-            Availability.physio_user_id == physio_user_id, Branch.is_active.is_(True))))
+        branches = set(db.scalars(select(Availability.branch_id).join(Branch, Branch.id == Availability.branch_id).join(Clinic, Clinic.id == Branch.clinic_id).where(
+            Availability.physio_user_id == physio_user_id, Branch.is_active.is_(True), Clinic.is_active.is_(True))))
         if len(branches) > 1:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "Choose which clinic branch you'd like to visit")
     slot = find_slot(db, physio_user_id, starts_at, now, branch_id)

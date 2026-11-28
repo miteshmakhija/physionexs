@@ -211,6 +211,7 @@ class PhysioProfileOut(PhysioProfileIn):
     registration_no: str
     council: str | None
     verification_status: str
+    rejection_reason: str | None = None  # why verification failed; they can correct and resubmit
 
 
 class AvailabilityItem(BaseModel):

@@ -39,10 +39,16 @@ export default function ProfileHours() {
     return <VerificationForm clinicId={clinicId} onDone={() => void profile.refetch()} />
   }
   if (profile.isError) return <Alert>{(profile.error as Error).message}</Alert>
+  const rejected = !memberId && profile.data?.verification_status === 'rejected'
 
   return (
     <div className="max-w-3xl">
       {memberId && <Link to="/clinic/staff" className="eyebrow hover:underline">← Staff</Link>}
+      {rejected && (
+        <div className="mb-8">
+          <VerificationForm clinicId={clinicId} rejection={profile.data?.rejection_reason ?? null} onDone={() => void profile.refetch()} />
+        </div>
+      )}
       <PageHeader
         title={memberId ? `${name ?? 'Team member'} · profile & hours` : 'Profile & hours'}
         subtitle={memberId ? 'Filled in on their behalf. They see the same details when they sign in, and can change them.' : 'What patients see on Physionexs, and when they can book you.'}

@@ -187,7 +187,7 @@ function FeeForm({ s }: { s?: Setting }) {
 
 // ── Records ─────────────────────────────────────────────────────────────────
 
-const ACTION_LABEL: Record<string, string> = { deactivate: 'Deactivate', activate: 'Activate', hide: 'Hide', unhide: 'Restore', set_fee: 'Set fee', pilot_on: 'Pilot on', pilot_off: 'Pilot off', ai_on: 'AI on', ai_off: 'AI off' }
+const ACTION_LABEL: Record<string, string> = { deactivate: 'Deactivate', activate: 'Activate', hide: 'Hide', unhide: 'Restore', pilot_on: 'Pilot on', pilot_off: 'Pilot off', ai_on: 'AI on', ai_off: 'AI off' }
 
 export function RecordsPage() {
   const qc = useQueryClient()
@@ -202,13 +202,20 @@ export function RecordsPage() {
     placeholderData: (p) => p,
   })
   const act = useMutation({
-    mutationFn: ({ id, action, value }: { id: string; action: string; value?: number }) => api<{ summary: string }>(`/admin/records/${key}/${id}/action`, { method: 'POST', json: { action, value } }),
+    mutationFn: ({ id, action, reason }: { id: string; action: string; reason?: string }) => api<{ summary: string }>(`/admin/records/${key}/${id}/action`, { method: 'POST', json: { action, reason } }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['records'] }),
   })
+  // Unmasked phone/email by row id: each reveal is recorded in the audit log.
+  const [revealed, setRevealed] = useState<Record<string, { phone: string | null; email: string | null }>>({})
+  const reveal = useMutation({
+    mutationFn: (id: string) => api<{ phone: string | null; email: string | null }>(`/admin/records/${key}/${id}/contact`, { method: 'POST' }),
+    onSuccess: (c, id) => setRevealed((r) => ({ ...r, [id]: c })),
+  })
   const run = (row: Record<string, unknown>, action: string) => {
-    if (action === 'set_fee') {
-      const pct = window.prompt('New platform fee (%) for this clinic:', String(row.platform_fee ?? '').replace('%', ''))
-      if (pct) act.mutate({ id: String(row.id), action, value: Math.round(Number(pct) * 100) })
+    if (action === 'deactivate') {
+      const who = String(row.name ?? 'this record')
+      const reason = window.prompt(`Why are you deactivating ${who}? This is saved in the audit log and emailed to ${key === 'clinics' ? 'the clinic owner' : 'them'}.`)?.trim()
+      if (reason && reason.length >= 3) act.mutate({ id: String(row.id), action, reason })
       return
     }
     const ask = action === 'pilot_on'
@@ -222,7 +229,7 @@ export function RecordsPage() {
   }
   const d = list.data
   const applicable = (row: Record<string, unknown>, a: string) =>
-    (a === 'deactivate' && row.active !== false) || (a === 'activate' && row.active === false) || (a === 'hide' && !row.hidden) || (a === 'unhide' && row.hidden === true) || a === 'set_fee' ||
+    (a === 'deactivate' && row.active !== false) || (a === 'activate' && row.active === false) || (a === 'hide' && !row.hidden) || (a === 'unhide' && row.hidden === true) ||
     (a === 'pilot_on' && row.twin_pilot === false) || (a === 'pilot_off' && row.twin_pilot === true) ||
     (a === 'ai_on' && row.ai_assist === false) || (a === 'ai_off' && row.ai_assist === true)
 
@@ -232,7 +239,7 @@ export function RecordsPage() {
       <div className="grid gap-6 lg:grid-cols-[200px_1fr]">
         <nav className="space-y-0.5">
           {cols.data?.map((c) => (
-            <button key={c.key} onClick={() => { setKey(c.key); setPage(0); setQ('') }} className={cx('flex w-full justify-between border-l-2 px-3 py-2 text-left text-[13.5px]', key === c.key ? 'border-ink font-semibold' : 'border-transparent text-muted hover:text-ink')}>
+            <button key={c.key} onClick={() => { setKey(c.key); setPage(0); setQ(''); setRevealed({}) }} className={cx('flex w-full justify-between border-l-2 px-3 py-2 text-left text-[13.5px]', key === c.key ? 'border-ink font-semibold' : 'border-transparent text-muted hover:text-ink')}>
               <span>{c.label}</span><span className="tabular-nums">{c.count}</span>
             </button>
           ))}
@@ -240,18 +247,27 @@ export function RecordsPage() {
         <div className="min-w-0">
           <Input value={q} onChange={(e) => { setQ(e.target.value); setPage(0) }} placeholder={`Search ${d?.label.toLowerCase() ?? ''}…`} className="mb-3 !w-80" aria-label="Search records" />
           {act.error && <div className="mb-3"><Alert>{(act.error as Error).message}</Alert></div>}
+          {reveal.error && <div className="mb-3"><Alert>{(reveal.error as Error).message}</Alert></div>}
           {act.data && <div className="mb-3"><Alert tone="info">{act.data.summary}</Alert></div>}
+          {d?.masked && <p className="mb-3 text-[12.5px] text-muted">Phone numbers and emails are masked. “Reveal” shows one person’s details and is recorded in the audit log, as are searches.</p>}
           {!d ? <Loader /> : (
             <>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-[13px]">
-                  <thead><tr className="border-b border-line">{d.columns.map((c) => <th key={c} className="eyebrow whitespace-nowrap py-2 pr-4 font-semibold">{c.replace('_', ' ')}</th>)}{d.actions.length > 0 && <th />}</tr></thead>
+                  <thead><tr className="border-b border-line">{d.columns.map((c) => <th key={c} className="eyebrow whitespace-nowrap py-2 pr-4 font-semibold">{c.replace('_', ' ')}</th>)}{(d.actions.length > 0 || d.masked) && <th />}</tr></thead>
                   <tbody className="divide-y divide-line">
                     {d.rows.map((row) => (
                       <tr key={String(row.id)} className="align-top">
-                        {d.columns.map((c) => <td key={c} className="max-w-[260px] truncate py-2 pr-4" title={String(row[c] ?? '')}>{format(row[c])}</td>)}
-                        {d.actions.length > 0 && (
+                        {d.columns.map((c) => {
+                          const open = revealed[String(row.id)]
+                          const v = open && (c === 'phone' || c === 'email') ? open[c] : row[c]
+                          return <td key={c} className="max-w-[260px] truncate py-2 pr-4" title={String(v ?? '')}>{format(v)}</td>
+                        })}
+                        {(d.actions.length > 0 || d.masked) && (
                           <td className="whitespace-nowrap py-2 text-right">
+                            {d.masked && !revealed[String(row.id)] && (
+                              <button onClick={() => reveal.mutate(String(row.id))} disabled={reveal.isPending} className="eyebrow ml-3 !text-ink hover:underline">Reveal</button>
+                            )}
                             {d.actions.filter((a) => applicable(row, a)).map((a) => (
                               <button key={a} onClick={() => run(row, a)} className={cx('eyebrow ml-3 hover:underline', a === 'deactivate' || a === 'hide' ? '!text-danger' : '!text-ink')}>{ACTION_LABEL[a]}</button>
                             ))}

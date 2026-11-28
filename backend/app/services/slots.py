@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from app.models.clinic import Branch
+from app.models.clinic import Branch, Clinic
 from app.models.scheduling import Appointment, AppointmentStatus, Availability
 
 # A slot must start at least this far in the future to be bookable.
@@ -73,7 +73,8 @@ def list_slots(
     rows = db.execute(
         select(Availability, Branch.timezone)
         .join(Branch, Branch.id == Availability.branch_id)
-        .where(Availability.physio_user_id == physio_user_id, Branch.is_active.is_(True))
+        .join(Clinic, Clinic.id == Branch.clinic_id)
+        .where(Availability.physio_user_id == physio_user_id, Branch.is_active.is_(True), Clinic.is_active.is_(True))
         .where(Availability.branch_id == branch_id if branch_id else True)
         .order_by(Availability.start_time)
     ).all()

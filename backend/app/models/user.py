@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -33,6 +33,8 @@ class User(UUIDPk, Timestamps, Base):
 
     totp_secret: Mapped[str | None] = mapped_column(String(64))
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # 30-second step of the last accepted code: the same code (or an older one) is never accepted twice.
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
     # Set when a clinic owner chooses the password (new staff, or a reset from Staff); cleared once they pick their own.
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # True once someone has proven they own the email: Google sign-in, or a password reset sent to it.

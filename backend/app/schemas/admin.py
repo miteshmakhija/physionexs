@@ -95,6 +95,7 @@ class SubscriptionUpdate(BaseModel):
     status: SubscriptionStatus
     current_period_end: datetime | None = None
     platform_fee_bps: Annotated[int, Field(ge=0, le=5000)]
+    reason: Annotated[str, Field(max_length=300)] | None = None  # sent to the clinic owner when their price or fee changes
 
 
 class AuditRow(BaseModel):
@@ -218,8 +219,16 @@ class RecordsPage(BaseModel):
     rows: list[dict[str, Any]]  # each row has "id" plus the columns
     total: int
     actions: list[str]
+    masked: bool = False  # phone and email are masked; reveal one with POST .../{id}/contact
+
+
+class ContactOut(BaseModel):
+    phone: str | None
+    email: str | None
 
 
 class RecordAction(BaseModel):
     action: Annotated[str, Field(max_length=40)]
     value: Any = None
+    # Required to deactivate: saved in the audit log and sent to the person or clinic owner.
+    reason: Annotated[str, Field(min_length=3, max_length=300)] | None = None

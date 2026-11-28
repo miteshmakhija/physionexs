@@ -20,7 +20,6 @@ from app.core.security import (
     sha256,
     totp_uri,
     verify_password,
-    verify_totp,
 )
 from app.models.clinic import (
     Branch,
@@ -53,6 +52,7 @@ from app.schemas.auth import (
     RefreshIn,
     ResetLinkIn,
     ResetPasswordIn,
+    StepUpOut,
     TokenOut,
     TotpCodeIn,
     TotpSetupOut,
@@ -60,7 +60,7 @@ from app.schemas.auth import (
 from app.services import audit, google, msg91, patient_link
 from app.services import email as mailer
 from app.services.settings import get_setting
-from app.services.auth import REFRESH_COOKIE, build_me, clear_refresh_cookie, issue_tokens, unique_slug
+from app.services.auth import REFRESH_COOKIE, build_me, check_totp, clear_refresh_cookie, issue_tokens, unique_slug
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 settings = get_settings()
@@ -230,7 +230,7 @@ def login(body: LoginIn, db: DB, request: Request, response: Response) -> TokenO
     if user.totp_enabled:
         if not body.totp_code:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "totp_required")
-        if not verify_totp(user.totp_secret, body.totp_code):
+        if not check_totp(user, body.totp_code):
             _failed_login(db, user, request)
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect authentication code")
     audit.record(db, action="login", entity="user", entity_id=user.id, actor_user_id=user.id, summary="Password login", request=request)
@@ -294,13 +294,14 @@ def totp_setup(user: CurrentUser, db: DB) -> TotpSetupOut:
     if user.totp_enabled:
         raise HTTPException(status.HTTP_409_CONFLICT, "Two-factor is already enabled")
     user.totp_secret = new_totp_secret()
+    user.totp_last_step = None
     db.commit()
     return TotpSetupOut(secret=user.totp_secret, otpauth_uri=totp_uri(user.totp_secret, user.email or user.phone or str(user.id)))
 
 
 @router.post("/totp/enable", response_model=MeOut)
 def totp_enable(body: TotpCodeIn, user: CurrentUser, db: DB, request: Request) -> MeOut:
-    if not verify_totp(user.totp_secret, body.code):
+    if not check_totp(user, body.code):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Incorrect code")
     user.totp_enabled = True
     audit.record(db, action="enable_2fa", entity="user", entity_id=user.id, actor_user_id=user.id, request=request)
@@ -308,9 +309,26 @@ def totp_enable(body: TotpCodeIn, user: CurrentUser, db: DB, request: Request) -
     return build_me(db, user)
 
 
+@router.post("/step-up", response_model=StepUpOut)
+def step_up(body: TotpCodeIn, user: CurrentUser, db: DB, request: Request) -> StepUpOut:
+    """Super Admin confirms a fresh authenticator code; for 10 minutes sensitive admin actions are allowed."""
+    if user.role != UserRole.SUPER_ADMIN or not user.totp_enabled:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Not allowed for your role")
+    if _recent_failures(db, user) >= MAX_FAILED_LOGINS:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOTP_LOCKED_MESSAGE)
+    if not check_totp(user, body.code):
+        _failed_login(db, user, request)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect authentication code")
+    audit.record(db, action="step_up", entity="user", entity_id=user.id, actor_user_id=user.id, request=request)
+    db.commit()
+    minutes = int(STEP_UP_TTL.total_seconds() // 60)
+    return StepUpOut(token=create_purpose_token("step_up", {"uid": str(user.id)}, minutes=minutes), expires_in=minutes * 60)
+
+
 # ── Forgot password ─────────────────────────────────────────────────────────
 
 RESET_TTL = timedelta(minutes=15)
+STEP_UP_TTL = timedelta(minutes=10)
 
 
 def _reset_destination(identifier: str) -> tuple[str, str]:
@@ -526,7 +544,7 @@ def google_totp(body: GoogleTotpIn, db: DB, request: Request, response: Response
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, IP_LOCKED_MESSAGE)
     if _recent_failures(db, user) >= MAX_FAILED_LOGINS:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOTP_LOCKED_MESSAGE)
-    if not verify_totp(user.totp_secret, body.code):
+    if not check_totp(user, body.code):
         _failed_login(db, user, request)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect authentication code")
     audit.record(db, action="login", entity="user", entity_id=user.id, actor_user_id=user.id, summary="Google sign-in + 2FA", request=request)

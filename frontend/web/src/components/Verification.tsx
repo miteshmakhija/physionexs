@@ -14,7 +14,7 @@ const STATES = [
 const OTHER = '__other'
 
 /** Council registration for someone who skipped it at sign-up. Needed before their public profile goes live. */
-export function VerificationForm({ clinicId, onDone }: { clinicId: string; onDone?: () => void }) {
+export function VerificationForm({ clinicId, onDone, rejection }: { clinicId: string; onDone?: () => void; rejection?: string | null }) {
   const [f, setF] = useState({ registration_no: '', state: '', other: '', qualification: '' })
   const council = f.state === OTHER ? f.other.trim() : f.state ? `${f.state} state council` : ''
   const send = useMutation({
@@ -32,11 +32,12 @@ export function VerificationForm({ clinicId, onDone }: { clinicId: string; onDon
   return (
     <form onSubmit={submit} className="max-w-xl space-y-4 border border-line p-6">
       <div>
-        <h2 className="text-[18px] font-bold tracking-[-0.01em]">Add your council registration</h2>
+        <h2 className="text-[18px] font-bold tracking-[-0.01em]">{rejection === undefined ? 'Add your council registration' : 'Correct your council registration'}</h2>
         <p className="mt-1 text-[14px] text-muted">
           We check it with your council before your public profile goes live and patients can book you. You can use the console in the meantime.
         </p>
       </div>
+      {rejection !== undefined && <Alert tone="warning">We couldn’t verify your registration{rejection ? `: ${rejection}` : '.'} Correct the details and send them again.</Alert>}
       {send.error && <Alert>{(send.error as Error).message}</Alert>}
       <Field label="Registered with" hint="The physiotherapy council of the state where you're registered.">
         <Select value={f.state} onChange={set('state')} required>

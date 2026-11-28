@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import secrets
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -71,6 +72,17 @@ def new_totp_secret() -> str:
 
 def totp_uri(secret: str, account: str) -> str:
     return pyotp.TOTP(secret).provisioning_uri(name=account, issuer_name="Physionexs")
+
+
+def totp_step(secret: str | None, code: str | None, after: int | None = None) -> int | None:
+    """The 30-second step `code` belongs to (now, or one step either side), if it's newer than `after`."""
+    if not secret or not code:
+        return None
+    totp, code, now = pyotp.TOTP(secret), code.strip(), int(time.time()) // 30
+    for step in (now - 1, now, now + 1):
+        if (after is None or step > after) and hmac.compare_digest(totp.at(step * 30), code):
+            return step
+    return None
 
 
 def verify_totp(secret: str | None, code: str | None) -> bool:

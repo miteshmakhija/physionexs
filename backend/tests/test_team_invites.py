@@ -60,6 +60,10 @@ IP = {"X-Forwarded-For": f"198.51.{uuid.uuid4().int % 250}.{uuid.uuid4().int % 2
 def _login(c, email, password, clinic_id=None):
     t = c.post("/auth/login", headers=IP, json={"identifier": email, "password": password, "intent": "clinic"})
     assert t.status_code == 200, t.text
+    if t.json()["user"]["must_change_password"]:  # a temporary password only lets them choose their own
+        t = c.post("/auth/password/change", headers={**IP, "Authorization": f"Bearer {t.json()['access_token']}"},
+                   json={"current_password": password, "new_password": f"{password}-own"})
+        assert t.status_code == 200, t.text
     h = {**IP, "Authorization": f"Bearer {t.json()['access_token']}"}
     return {**h, "X-Clinic-Id": str(clinic_id)} if clinic_id else h
 

@@ -11,9 +11,9 @@ from pydantic import ValidationError
 from sqlalchemy import Select, func, literal_column, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.core.deps import DB, AdminUser
+from app.core.deps import DB, AdminUser, SteppedUpAdmin
 from app.models.billing import Invoice, Payment, PaymentPurpose, PaymentStatus
-from app.models.clinic import Branch, Clinic, PhysioProfile, Subscription, SubscriptionPlan, SubscriptionStatus, VerificationStatus
+from app.models.clinic import Branch, Clinic, ClinicMember, PhysioProfile, Subscription, SubscriptionPlan, SubscriptionStatus, VerificationStatus
 from app.models.engagement import Review
 from app.models.exercise import Exercise
 from app.models.patient import ClinicPatient, Patient
@@ -29,6 +29,7 @@ from app.schemas.admin import (
     AuditPage,
     AuditRow,
     Collection,
+    ContactOut,
     MonthPoint,
     RecordAction,
     RecordsPage,
@@ -41,7 +42,7 @@ from app.schemas.admin import (
     SubscriptionUpdate,
 )
 from app.schemas.twin import ValidationOut
-from app.services import audit
+from app.services import admin_notices, audit
 from app.services.camera import validation_out
 from app.services.reviews import recompute_rating
 from app.services.settings import get_setting
@@ -177,23 +178,23 @@ def subscriptions(admin: AdminUser, db: DB, status_: Annotated[SubscriptionStatu
 
 
 @router.put("/subscriptions/{clinic_id}", response_model=SubscriptionRow)
-def update_subscription(clinic_id: uuid.UUID, body: SubscriptionUpdate, admin: AdminUser, db: DB, request: Request) -> SubscriptionRow:
+def update_subscription(clinic_id: uuid.UUID, body: SubscriptionUpdate, admin: SteppedUpAdmin, db: DB, request: Request) -> SubscriptionRow:
     sub = db.scalar(select(Subscription).where(Subscription.clinic_id == clinic_id).with_for_update())
     clinic = db.get(Clinic, clinic_id)
     if sub is None or clinic is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Subscription not found")
-    allowed = get_setting(db, "platform_fee").get("allowed_bps", [])
-    if allowed and body.platform_fee_bps not in allowed:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Platform fee must be one of: {', '.join(f'{b / 100:g}%' for b in allowed)}")
+    _check_fee(db, body.platform_fee_bps)
     before = {"plan": sub.plan.value, "price_paise": sub.price_paise, "status": sub.status.value, "fee_bps": clinic.platform_fee_bps}
     sub.plan, sub.price_paise, sub.status = body.plan, body.price_paise, body.status
     if body.current_period_end:
         sub.current_period_end = body.current_period_end
     clinic.platform_fee_bps = body.platform_fee_bps
-    audit.record(db, action="update", entity="subscription", entity_id=sub.id, actor_user_id=admin.id, clinic_id=clinic_id, summary=clinic.name,
-                 changes={"before": before, "after": body.model_dump(mode="json")}, request=request)
+    audit.record(db, action="update", entity="subscription", entity_id=sub.id, actor_user_id=admin.id, clinic_id=clinic_id,
+                 summary=f"{clinic.name}: {body.reason}" if body.reason else clinic.name, changes={"before": before, "after": body.model_dump(mode="json")}, request=request)
     db.commit()
     owner = db.get(User, clinic.owner_user_id)
+    if (before["price_paise"], before["fee_bps"], before["plan"]) != (sub.price_paise, clinic.platform_fee_bps, sub.plan.value):
+        admin_notices.billing_changed(owner, clinic, sub, body.reason)
     return SubscriptionRow(clinic_id=clinic.id, clinic_name=clinic.name, owner_name=owner.full_name, owner_email=owner.email, plan=sub.plan, price_paise=sub.price_paise,
                            status=sub.status, current_period_end=sub.current_period_end, trial_ends_at=sub.trial_ends_at, platform_fee_bps=clinic.platform_fee_bps)
 
@@ -250,7 +251,7 @@ def list_settings(admin: AdminUser, db: DB) -> list[SettingOut]:
 
 
 @router.put("/settings/{key}", response_model=SettingOut)
-def update_setting(key: str, body: dict[str, Any], admin: AdminUser, db: DB, request: Request) -> SettingOut:
+def update_setting(key: str, body: dict[str, Any], admin: SteppedUpAdmin, db: DB, request: Request) -> SettingOut:
     model = SETTINGS_MODELS.get(key)
     if model is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown setting")
@@ -284,10 +285,26 @@ class Spec:
     row: Callable[[Session, Any], dict]
     actions: list[str]
     count: Callable[[Session], int]
+    prefetch: Callable[[Session, list], None] | None = None  # loads related rows for a page, so per-row db.get hits the session cache
 
 
 def _fmt_dt(v: datetime | None) -> str | None:
     return v.isoformat() if v else None
+
+
+def _mask_phone(v: str | None) -> str | None:
+    return f"{v[:3]}••••••{v[-2:]}" if v and len(v) > 6 else v
+
+
+def _mask_email(v: str | None) -> str | None:
+    if not v or "@" not in v:
+        return v
+    name, domain = v.split("@", 1)
+    return f"{name[:1]}•••@{domain}"
+
+
+# Lists whose phone and email are masked: open one with “Reveal”, which is audited.
+PRIVATE_CONTACTS = {"patients", "staff"}
 
 
 def _users(role: UserRole, label: str) -> Spec:
@@ -296,7 +313,7 @@ def _users(role: UserRole, label: str) -> Spec:
         columns=["name", "phone", "email", "joined", "last_login", "active"],
         base=lambda: select(User).where(User.role == role).order_by(User.created_at.desc()),
         search=lambda q: or_(User.full_name.ilike(f"%{q}%"), User.phone.ilike(f"%{q}%"), User.email.ilike(f"%{q}%")),
-        row=lambda db, u: {"id": str(u.id), "name": u.full_name, "phone": u.phone, "email": u.email, "joined": _fmt_dt(u.created_at),
+        row=lambda db, u: {"id": str(u.id), "name": u.full_name, "phone": _mask_phone(u.phone), "email": _mask_email(u.email), "joined": _fmt_dt(u.created_at),
                            "last_login": _fmt_dt(u.last_login_at), "active": u.is_active},
         actions=["deactivate", "activate"],
         count=lambda db: db.scalar(select(func.count()).select_from(User).where(User.role == role)) or 0,
@@ -336,6 +353,29 @@ def _review_row(db: Session, r: Review) -> dict:
             "comment": r.comment, "tags": ", ".join(r.tags or []), "created": _fmt_dt(r.created_at), "hidden": r.is_hidden}
 
 
+def _load(db: Session, model, ids) -> None:
+    ids = {i for i in ids if i is not None}
+    if ids:
+        db.scalars(select(model).where(model.id.in_(ids))).all()
+
+
+def _prefetch_appointments(db: Session, rows: list) -> None:
+    _load(db, Patient, (a.patient_id for a in rows))
+    _load(db, User, (a.physio_user_id for a in rows))
+    _load(db, Clinic, (a.clinic_id for a in rows))
+
+
+def _prefetch_invoices(db: Session, rows: list) -> None:
+    _load(db, ClinicPatient, (i.clinic_patient_id for i in rows))
+    _load(db, Clinic, (i.clinic_id for i in rows))
+    _load(db, Patient, (db.get(ClinicPatient, i.clinic_patient_id).patient_id for i in rows))
+
+
+def _prefetch_reviews(db: Session, rows: list) -> None:
+    _load(db, Patient, (r.patient_id for r in rows))
+    _load(db, User, (r.physio_user_id for r in rows))
+
+
 def _count(model) -> Callable[[Session], int]:
     return lambda db: db.scalar(select(func.count()).select_from(model)) or 0
 
@@ -346,18 +386,18 @@ SPECS: dict[str, Spec] = {
         "Physiotherapists", ["name", "email", "phone", "registration_no", "verification", "rating", "reviews", "active"],
         lambda: select(PhysioProfile).join(User, User.id == PhysioProfile.user_id).order_by(PhysioProfile.created_at.desc()),
         lambda q: or_(User.full_name.ilike(f"%{q}%"), PhysioProfile.registration_no.ilike(f"%{q}%"), User.email.ilike(f"%{q}%")),
-        _physio_row, ["deactivate", "activate"], _count(PhysioProfile),
+        _physio_row, ["deactivate", "activate"], _count(PhysioProfile), lambda db, rows: _load(db, User, (p.user_id for p in rows)),
     ),
     "staff": _users(UserRole.STAFF, "Clinic staff"),
     "clinics": Spec(
         "Clinics", ["name", "owner", "city", "platform_fee", "twin_pilot", "ai_assist", "created", "active"],
         lambda: select(Clinic).order_by(Clinic.created_at.desc()), lambda q: Clinic.name.ilike(f"%{q}%"),
-        _clinic_row, ["set_fee", "pilot_on", "pilot_off", "ai_on", "ai_off", "deactivate", "activate"], _count(Clinic),
+        _clinic_row, ["pilot_on", "pilot_off", "ai_on", "ai_off", "deactivate", "activate"], _count(Clinic),
     ),
     "appointments": Spec(
         "Appointments", ["starts_at", "patient", "physio", "clinic", "mode", "status", "fee"],
         lambda: select(Appointment).join(Patient, Patient.id == Appointment.patient_id).order_by(Appointment.starts_at.desc()),
-        lambda q: Patient.full_name.ilike(f"%{q}%"), _appt_row, [], _count(Appointment),
+        lambda q: Patient.full_name.ilike(f"%{q}%"), _appt_row, [], _count(Appointment), _prefetch_appointments,
     ),
     "payments": Spec(
         "Payments", ["purpose", "amount", "status", "method", "razorpay_payment_id", "paid_at", "refund_required"],
@@ -367,7 +407,7 @@ SPECS: dict[str, Spec] = {
     ),
     "invoices": Spec(
         "Invoices", ["number", "clinic", "patient", "total", "status", "issued_on"],
-        lambda: select(Invoice).order_by(Invoice.created_at.desc()), lambda q: Invoice.number.ilike(f"%{q}%"), _invoice_row, [], _count(Invoice),
+        lambda: select(Invoice).order_by(Invoice.created_at.desc()), lambda q: Invoice.number.ilike(f"%{q}%"), _invoice_row, [], _count(Invoice), _prefetch_invoices,
     ),
     "pilot_leads": Spec(
         "Pilot leads", ["clinic", "contact", "city", "phone", "email", "knee_patients", "message", "received", "status"],
@@ -379,7 +419,7 @@ SPECS: dict[str, Spec] = {
     ),
     "reviews": Spec(
         "Reviews", ["rating", "physio", "patient", "comment", "tags", "created", "hidden"],
-        lambda: select(Review).order_by(Review.created_at.desc()), lambda q: Review.comment.ilike(f"%{q}%"), _review_row, ["hide", "unhide"], _count(Review),
+        lambda: select(Review).order_by(Review.created_at.desc()), lambda q: Review.comment.ilike(f"%{q}%"), _review_row, ["hide", "unhide"], _count(Review), _prefetch_reviews,
     ),
     "exercises": Spec(
         "Exercises", ["name", "body_region", "category", "status", "source"],
@@ -407,6 +447,7 @@ def records(
     key: str,
     admin: AdminUser,
     db: DB,
+    request: Request,
     q: Annotated[str | None, Query(max_length=80)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -415,38 +456,58 @@ def records(
     stmt = spec.base()
     if q and spec.search:
         stmt = stmt.where(spec.search(q))
+    if q and key in PRIVATE_CONTACTS and offset == 0:  # once per search, not per page
+        # Looking people up by name, phone or email is recorded (DPDP): who searched for whom.
+        audit.record(db, action="search", entity=key.rstrip("s"), actor_user_id=admin.id, summary=f"Searched {spec.label.lower()}: {q}", request=request)
+        db.commit()
     total = db.scalar(select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
-    rows = [spec.row(db, r) for r in db.scalars(stmt.limit(limit).offset(offset))]
-    return RecordsPage(key=key, label=spec.label, columns=spec.columns, rows=rows, total=total, actions=spec.actions)
+    found = list(db.scalars(stmt.limit(limit).offset(offset)))
+    if spec.prefetch:
+        spec.prefetch(db, found)
+    rows = [spec.row(db, r) for r in found]
+    return RecordsPage(key=key, label=spec.label, columns=spec.columns, rows=rows, total=total, actions=spec.actions, masked=key in PRIVATE_CONTACTS)
+
+
+@router.post("/records/{key}/{record_id}/contact", response_model=ContactOut)
+def reveal_contact(key: str, record_id: uuid.UUID, admin: AdminUser, db: DB, request: Request) -> ContactOut:
+    """Unmask one person's phone and email. Every reveal goes in the audit log."""
+    if key not in PRIVATE_CONTACTS:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Unknown collection")
+    user = db.get(User, record_id)
+    if user is None or not _in_collection(db, key, user):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not found")
+    audit.record(db, action="reveal_contact", entity="user", entity_id=user.id, actor_user_id=admin.id, summary=f"Viewed contact details of {user.full_name}", request=request)
+    db.commit()
+    return ContactOut(phone=user.phone, email=user.email)
 
 
 @router.post("/records/{key}/{record_id}/action")
-def record_action(key: str, record_id: uuid.UUID, body: RecordAction, admin: AdminUser, db: DB, request: Request) -> dict:
+def record_action(key: str, record_id: uuid.UUID, body: RecordAction, admin: SteppedUpAdmin, db: DB, request: Request) -> dict:
     spec = _spec(key)
     if body.action not in spec.actions:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, f"'{body.action}' isn't available for {spec.label.lower()}")
 
+    if body.action == "deactivate" and not body.reason:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Give a reason: it's saved in the audit log and sent to them")
+    notice = None
     if key in ("patients", "physiotherapists", "staff"):
         user = db.get(User, record_id)
         if user is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
         if user.id == admin.id:
             raise HTTPException(status.HTTP_409_CONFLICT, "You can't deactivate yourself")
+        if not _in_collection(db, key, user):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, f"Not found among {SPECS[key].label.lower()}")
         user.is_active = body.action == "activate"
         if not user.is_active:
             db.execute(update(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None)).values(revoked_at=datetime.now(UTC)))
         summary = f"{user.full_name} {body.action}d"
+        notice = lambda: admin_notices.account_status(user, user.is_active, body.reason)  # noqa: E731
     elif key == "clinics":
         clinic = db.get(Clinic, record_id)
         if clinic is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Clinic not found")
-        if body.action == "set_fee":
-            allowed = get_setting(db, "platform_fee").get("allowed_bps", [])
-            if not isinstance(body.value, int) or (allowed and body.value not in allowed):
-                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Fee must be one of {allowed} (basis points)")
-            clinic.platform_fee_bps = body.value
-            summary = f"{clinic.name} fee → {body.value / 100:g}%"
-        elif body.action in ("pilot_on", "pilot_off"):
+        if body.action in ("pilot_on", "pilot_off"):
             clinic.twin_pilot = body.action == "pilot_on"
             summary = f"{clinic.name} recovery-twin pilot {'on' if clinic.twin_pilot else 'off'}"
         elif body.action in ("ai_on", "ai_off"):
@@ -455,6 +516,10 @@ def record_action(key: str, record_id: uuid.UUID, body: RecordAction, admin: Adm
         else:
             clinic.is_active = body.action == "activate"
             summary = f"{clinic.name} {body.action}d"
+            if not clinic.is_active:
+                _sign_out_team(db, clinic.id)
+            owner = db.get(User, clinic.owner_user_id)
+            notice = lambda: admin_notices.clinic_status(owner, clinic, clinic.is_active, body.reason)  # noqa: E731
     elif key == "reviews":
         review = db.get(Review, record_id)
         if review is None:
@@ -472,9 +537,37 @@ def record_action(key: str, record_id: uuid.UUID, body: RecordAction, admin: Adm
     else:  # pragma: no cover - guarded by spec.actions
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Unsupported")
 
+    if body.reason:
+        summary = f"{summary}: {body.reason}"
     audit.record(db, action=body.action, entity=key.rstrip("s"), entity_id=record_id, actor_user_id=admin.id, summary=summary, request=request)
     db.commit()
+    if notice:
+        notice()
     return {"ok": True, "summary": summary}
+
+
+def _check_fee(db: Session, bps: int) -> None:
+    allowed = get_setting(db, "platform_fee").get("allowed_bps", [])
+    if allowed and bps not in allowed:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"Platform fee must be one of: {', '.join(f'{b / 100:g}%' for b in allowed)}")
+
+
+def _in_collection(db: Session, key: str, user: User) -> bool:
+    """An action on /records/patients only reaches patients, and so on (never a Super Admin)."""
+    if key == "patients":
+        return user.role == UserRole.PATIENT
+    if key == "staff":
+        return user.role == UserRole.STAFF
+    return user.role != UserRole.SUPER_ADMIN and db.scalar(select(PhysioProfile.id).where(PhysioProfile.user_id == user.id)) is not None
+
+
+def _sign_out_team(db: Session, clinic_id: uuid.UUID) -> None:
+    """End the sessions of this clinic's team, except people who still work at another active clinic."""
+    team = select(ClinicMember.user_id).where(ClinicMember.clinic_id == clinic_id)
+    elsewhere = (select(ClinicMember.user_id).join(Clinic, Clinic.id == ClinicMember.clinic_id)
+                 .where(ClinicMember.clinic_id != clinic_id, ClinicMember.is_active.is_(True), Clinic.is_active.is_(True)))
+    db.execute(update(RefreshToken).where(RefreshToken.user_id.in_(team), RefreshToken.user_id.not_in(elsewhere), RefreshToken.revoked_at.is_(None))
+               .values(revoked_at=datetime.now(UTC)))
 
 
 @router.get("/twin/validation", response_model=ValidationOut)

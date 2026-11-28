@@ -8,12 +8,12 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.deps import DB, AdminUser
+from app.core.deps import DB, AdminUser, SteppedUpAdmin
 from app.models.clinic import Branch, Clinic, PhysioProfile, VerificationStatus
 from app.models.engagement import Notification
 from app.models.user import User
 from app.schemas.booking import RejectIn, VerificationItem
-from app.services import audit
+from app.services import admin_notices, audit
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -33,7 +33,7 @@ def verifications(
 
 
 @router.post("/verifications/{user_id}/approve", response_model=VerificationItem)
-def approve(user_id: uuid.UUID, admin: Admin, db: DB, request: Request) -> VerificationItem:
+def approve(user_id: uuid.UUID, admin: SteppedUpAdmin, db: DB, request: Request) -> VerificationItem:
     profile = _locked_profile(db, user_id)
     profile.verification_status = VerificationStatus.APPROVED
     profile.verified_at = datetime.now(UTC)
@@ -42,11 +42,12 @@ def approve(user_id: uuid.UUID, admin: Admin, db: DB, request: Request) -> Verif
     db.add(Notification(user_id=user_id, kind="verification_approved", title="You're verified", body="Your council registration is verified and your profile is live on Physionexs."))
     audit.record(db, action="approve", entity="physio_profile", entity_id=profile.id, actor_user_id=admin.id, summary=f"Reg. No. {profile.registration_no}", request=request)
     db.commit()
+    admin_notices.verification(db.get(User, user_id), approved=True)
     return _item(db, user_id)
 
 
 @router.post("/verifications/{user_id}/reject", response_model=VerificationItem)
-def reject(user_id: uuid.UUID, body: RejectIn, admin: Admin, db: DB, request: Request) -> VerificationItem:
+def reject(user_id: uuid.UUID, body: RejectIn, admin: SteppedUpAdmin, db: DB, request: Request) -> VerificationItem:
     profile = _locked_profile(db, user_id)
     profile.verification_status = VerificationStatus.REJECTED
     profile.verified_at = datetime.now(UTC)
@@ -55,6 +56,7 @@ def reject(user_id: uuid.UUID, body: RejectIn, admin: Admin, db: DB, request: Re
     db.add(Notification(user_id=user_id, kind="verification_rejected", title="Verification unsuccessful", body=body.reason))
     audit.record(db, action="reject", entity="physio_profile", entity_id=profile.id, actor_user_id=admin.id, summary=body.reason, request=request)
     db.commit()
+    admin_notices.verification(db.get(User, user_id), approved=False, reason=body.reason)
     return _item(db, user_id)
 
 

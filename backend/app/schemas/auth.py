@@ -105,6 +105,11 @@ class MeOut(BaseModel):
     clinic_invites: list[ClinicInviteOut] = []
 
 
+class StepUpOut(BaseModel):
+    token: str  # send as X-Step-Up with sensitive admin actions
+    expires_in: int
+
+
 class TokenOut(BaseModel):
     access_token: str
     refresh_token: str | None = None

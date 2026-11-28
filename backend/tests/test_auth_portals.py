@@ -139,6 +139,9 @@ def test_dashboard_active_patients_follow_the_selected_branch(env):
 
 def _login(c, email, password, clinic_id):
     t = c.post("/auth/login", json={"identifier": email, "password": password, "intent": "clinic"}).json()
+    if t["user"]["must_change_password"]:  # a temporary password only lets them choose their own
+        t = c.post("/auth/password/change", headers={"Authorization": f"Bearer {t['access_token']}"},
+                   json={"current_password": password, "new_password": f"{password}-own"}).json()
     return {"Authorization": f"Bearer {t['access_token']}", "X-Clinic-Id": clinic_id}
 
 
