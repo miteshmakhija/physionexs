@@ -5,7 +5,8 @@ import { Link, useParams } from 'react-router'
 import { useClinic } from '@/auth/useClinic'
 import { PageHeader } from '@/components/ConsoleLayout'
 import { Alert, Button, Field, Input, Spinner } from '@/components/ui'
-import { api, type Schemas } from '@/lib/api'
+import { VerificationForm } from '@/components/Verification'
+import { api, ApiError, type Schemas } from '@/lib/api'
 import { WEEKDAYS } from '@shared/format'
 
 type Profile = Schemas['PhysioProfileOut']
@@ -33,6 +34,10 @@ export default function ProfileHours() {
   const name = staff.data?.find((m) => m.id === memberId)?.full_name
 
   if (profile.isLoading || hours.isLoading || branches.isLoading || specialities.isLoading) return <div className="grid place-items-center py-20 text-muted"><Spinner /></div>
+  // Signed up without council details: collect them here first (the profile and hours need them).
+  if (profile.error instanceof ApiError && profile.error.status === 404 && !memberId) {
+    return <VerificationForm clinicId={clinicId} onDone={() => void profile.refetch()} />
+  }
   if (profile.isError) return <Alert>{(profile.error as Error).message}</Alert>
 
   return (

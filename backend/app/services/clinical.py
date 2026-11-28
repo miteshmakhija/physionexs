@@ -68,8 +68,9 @@ def ensure_clinic_patient(
         if patient is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Patient not found")
     elif phone:
-        # Prefer the record linked to an app account, then any record with this phone.
-        patient = db.scalar(select(Patient).where(Patient.phone == phone).order_by(Patient.user_id.is_(None)).limit(1))
+        # Only walk-in records: an app account's phone isn't verified, so matching it could put this file in a
+        # stranger's account. App users join their clinic file through an invite (services/patient_link).
+        patient = db.scalar(select(Patient).where(Patient.phone == phone, Patient.user_id.is_(None)).order_by(Patient.created_at).limit(1))
     if patient is None:
         if not full_name:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Enter the patient's name")

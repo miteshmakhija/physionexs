@@ -3,11 +3,13 @@
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.deps import DB, CurrentUser, require_clinic_member, require_clinician
 from app.models.clinic import Branch, Clinic, ClinicMember, MembershipRole, PhysioProfile
 from app.models.clinical import (
@@ -35,6 +37,7 @@ from app.schemas.clinical import (
     MedicationIn,
     PatientFileOut,
     PatientIn,
+    PatientInviteOut,
     PatientListItem,
     PlanExerciseIn,
     PrescriptionOut,
@@ -46,7 +49,7 @@ from app.schemas.clinical import (
 from app.schemas.twin import OptionOut
 from app.services import assessment as assessment_form
 from app.models.twin import Measurement, MeasurementSource, Side
-from app.services import audit, twin
+from app.services import audit, patient_link, twin
 from app.services.twin_rules import active_plan_for, evaluate_plan
 from app.services.scope import patient_filter
 from app.services.adherence import adherence_pct, day_stats
@@ -473,3 +476,21 @@ def get_prescription(rx_id: uuid.UUID, member: Member, db: DB) -> PrescriptionOu
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Prescription not found")
     clinic_patient_or_404(db, member, rx.clinic_patient_id)
     return PrescriptionOut(id=rx.id, rx_no=rx.rx_no, issued_at=rx.issued_at, snapshot=rx.snapshot)
+
+
+@router.post("/patients/{cp_id}/invite", response_model=PatientInviteOut)
+def invite_patient(cp_id: uuid.UUID, member: Member, user: CurrentUser, db: DB, request: Request) -> PatientInviteOut:
+    """A link the clinic sends the patient (WhatsApp/SMS) to see this file in their Physionexs app."""
+    cp = clinic_patient_or_404(db, member, cp_id)
+    patient = db.get(Patient, cp.patient_id)
+    if patient.user_id is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This patient already uses the Physionexs app")
+    token, expires = patient_link.invite_token(patient.id, member.clinic_id)
+    url = f"{get_settings().web_url.rstrip('/')}/join?t={token}"
+    clinic = db.get(Clinic, member.clinic_id)
+    text = (f"Hello {patient.full_name.split()[0]}, {clinic.name} has invited you to Physionexs to see your exercise plan, "
+            f"prescriptions and progress. Open this link to join (valid for {patient_link.INVITE_DAYS} days): {url}")
+    digits = "".join(ch for ch in (patient.phone or "") if ch.isdigit())
+    audit.record(db, action="invite", entity="clinic_patient", entity_id=cp.id, actor_user_id=user.id, clinic_id=member.clinic_id, request=request)
+    db.commit()
+    return PatientInviteOut(url=url, expires_at=expires, whatsapp_url=f"https://wa.me/{digits}?text={quote(text)}" if digits else None)

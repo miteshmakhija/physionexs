@@ -41,9 +41,10 @@ class PhysioRegisterIn(BaseModel):
     email: EmailStr
     phone: Phone
     password: Password
-    registration_no: Annotated[str, Field(min_length=3, max_length=60)]
-    council: Annotated[str, Field(min_length=2, max_length=80)]
-    qualification: Annotated[str, Field(min_length=2, max_length=120)]
+    # Verification details: optional at sign-up, added later from Profile & hours before the profile goes live.
+    registration_no: Annotated[str, Field(min_length=3, max_length=60)] | None = None
+    council: Annotated[str, Field(min_length=2, max_length=80)] | None = None
+    qualification: Annotated[str, Field(min_length=2, max_length=120)] | None = None
     clinic_name: Annotated[str, Field(min_length=2, max_length=160)]
     city: Annotated[str, Field(min_length=2, max_length=80)]
     plan: SubscriptionPlan = SubscriptionPlan.MONTHLY
@@ -71,6 +72,15 @@ class MembershipOut(BaseModel):
     ai_assist: bool = False  # AI assist switched on for this clinic and configured on the server
 
 
+class PatientInviteInfo(BaseModel):
+    clinic_name: str
+    first_name: str  # first name only: enough to recognise the invite, not to identify someone
+
+
+class PatientInviteAccept(BaseModel):
+    token: str = Field(min_length=20, max_length=1000)
+
+
 class MeOut(BaseModel):
     id: uuid.UUID
     full_name: str
@@ -79,6 +89,8 @@ class MeOut(BaseModel):
     role: UserRole
     avatar_url: str | None
     totp_enabled: bool
+    must_change_password: bool = False
+    has_password: bool = True
     patient_id: uuid.UUID | None = None
     physio_verification: VerificationStatus | None = None
     memberships: list[MembershipOut] = []
@@ -121,10 +133,21 @@ class ResetLinkIn(BaseModel):
     new_password: Password
 
 
+class PasswordChangeIn(BaseModel):
+    current_password: Annotated[str, Field(max_length=128)] | None = None  # not needed if the account has no password yet (Google)
+    new_password: Password
+
+
+class VerificationIn(BaseModel):
+    registration_no: Annotated[str, Field(min_length=3, max_length=60)]
+    council: Annotated[str, Field(min_length=2, max_length=80)]
+    qualification: Annotated[str, Field(min_length=2, max_length=120)]
+
+
 class GoogleIn(BaseModel):
     code: Annotated[str, Field(min_length=10, max_length=2048)]
     redirect_uri: Annotated[str, Field(max_length=300)]
-    intent: Literal["patient", "physio"]  # Google sign-in is for patients; "physio" is refused
+    intent: Literal["patient", "physio"]  # "physio": existing clinic accounts only (never creates one)
 
 
 class GoogleTotpIn(BaseModel):

@@ -3,11 +3,12 @@ import QRCode from 'qrcode'
 import { useState } from 'react'
 
 import { useAuth } from '@/auth/AuthProvider'
+import { ChangePasswordForm } from '@/components/ChangePassword'
 import { PageHeader } from '@/components/ConsoleLayout'
 import { Alert, Button, Field, Input } from '@/components/ui'
 import { api, refreshSession, type Schemas } from '@/lib/api'
 
-/** Two-factor authentication (authenticator app) setup for physios and admins. */
+/** Password change, and two-factor authentication (authenticator app) setup. */
 export default function Security() {
   const { me } = useAuth()
   const [setup, setSetup] = useState<{ secret: string; qr: string } | null>(null)
@@ -26,7 +27,11 @@ export default function Security() {
 
   return (
     <div className="max-w-2xl">
-      <PageHeader title="Account security" subtitle={me?.email ?? me?.phone ?? undefined} />
+      <PageHeader title="Password & security" subtitle={me?.email ?? me?.phone ?? undefined} />
+      <section className="mb-6 border border-line p-6">
+        <h2 className="mb-4 text-[16px] font-semibold">{me?.has_password === false ? 'Set a password' : 'Change password'}</h2>
+        <ChangePasswordForm />
+      </section>
       <section className="border border-line p-6">
         <h2 className="text-[16px] font-semibold">Two-factor authentication</h2>
         {me?.totp_enabled ? (

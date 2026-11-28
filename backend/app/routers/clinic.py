@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import delete, select
 
 from app.core.deps import DB, CurrentUser, require_clinic_member
+from app.schemas.auth import VerificationIn
 from app.models.billing import Payment, PaymentStatus
 from app.models.clinic import Branch, ClinicMember, MembershipRole, PhysioProfile
 from app.models.patient import Patient
@@ -124,6 +125,19 @@ def _save_hours(db: DB, physio_user_id: uuid.UUID, body: AvailabilityIn, actor: 
     audit.record(db, action="update", entity="availability", actor_user_id=actor.id, clinic_id=clinic_id, summary=f"{len(body.items)} weekly blocks{who}", request=request)
     db.commit()
     return _hours(db, physio_user_id, clinic_id)
+
+
+@router.post("/verification", response_model=PhysioProfileOut, status_code=status.HTTP_201_CREATED)
+def submit_verification(body: VerificationIn, member: Clinician, user: CurrentUser, db: DB, request: Request) -> PhysioProfileOut:
+    """Council registration for someone who skipped it at sign-up. The profile goes live once a Super Admin verifies it."""
+    if db.scalar(select(PhysioProfile.id).where(PhysioProfile.user_id == user.id)):
+        raise HTTPException(status.HTTP_409_CONFLICT, "Your registration is already on file")
+    profile = PhysioProfile(user_id=user.id, registration_no=body.registration_no.strip(), council=body.council, qualification=body.qualification)
+    db.add(profile)
+    db.flush()
+    audit.record(db, action="create", entity="physio_profile", entity_id=profile.id, actor_user_id=user.id, clinic_id=member.clinic_id, summary="Submitted for verification", request=request)
+    db.commit()
+    return _profile_out(profile)
 
 
 @router.get("/physio-profile", response_model=PhysioProfileOut)

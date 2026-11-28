@@ -33,6 +33,7 @@ from app.models.clinic import (
     SubscriptionStatus,
 )
 from app.models.patient import Patient
+from app.models.platform import AuditLog
 from app.models.user import OtpPurpose, OtpRequest, RefreshToken, User, UserRole
 from app.schemas.auth import (
     ForgotPasswordIn,
@@ -44,6 +45,9 @@ from app.schemas.auth import (
     OtpRequestIn,
     OtpRequestOut,
     OtpVerifyIn,
+    PasswordChangeIn,
+    PatientInviteAccept,
+    PatientInviteInfo,
     PatientRegisterIn,
     PhysioRegisterIn,
     RefreshIn,
@@ -53,7 +57,7 @@ from app.schemas.auth import (
     TotpCodeIn,
     TotpSetupOut,
 )
-from app.services import audit, google, msg91
+from app.services import audit, google, msg91, patient_link
 from app.services import email as mailer
 from app.services.settings import get_setting
 from app.services.auth import REFRESH_COOKIE, build_me, clear_refresh_cookie, issue_tokens, unique_slug
@@ -165,14 +169,8 @@ def register_physio(body: PhysioRegisterIn, db: DB, request: Request, response: 
     )
     db.add(user)
     db.flush()
-    db.add(
-        PhysioProfile(
-            user_id=user.id,
-            registration_no=body.registration_no.strip(),
-            council=body.council,
-            qualification=body.qualification,
-        )
-    )
+    if body.registration_no:
+        db.add(PhysioProfile(user_id=user.id, registration_no=body.registration_no.strip(), council=body.council, qualification=body.qualification))
     pricing = get_setting(db, "pms_pricing")
     commission = body.plan == SubscriptionPlan.COMMISSION
     clinic = Clinic(
@@ -213,7 +211,11 @@ def login(body: LoginIn, db: DB, request: Request, response: Response) -> TokenO
     if "@" not in body.identifier:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, PHONE_SIGN_IN_OFF)
     user = _find_by_identifier(db, body.identifier)
+    if user is not None and _recent_failures(db, user) >= MAX_FAILED_LOGINS:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, LOCKED_MESSAGE)
     if user is None or not verify_password(body.password, user.password_hash):
+        if user is not None:
+            _failed_login(db, user, request)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email or password")
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Account disabled")
@@ -226,6 +228,7 @@ def login(body: LoginIn, db: DB, request: Request, response: Response) -> TokenO
         if not body.totp_code:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "totp_required")
         if not verify_totp(user.totp_secret, body.totp_code):
+            _failed_login(db, user, request)
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect authentication code")
     audit.record(db, action="login", entity="user", entity_id=user.id, actor_user_id=user.id, summary="Password login", request=request)
     return issue_tokens(db, user, request, response)
@@ -376,6 +379,7 @@ def reset_password(body: ResetPasswordIn, db: DB, request: Request) -> Response:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Code expired. Request a new one.")
     otp.consumed_at = now
     user.password_hash = hash_password(body.new_password)
+    user.must_change_password = False
     for token in db.scalars(select(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))):
         token.revoked_at = now  # sign out every existing session
     audit.record(db, action="password_reset", entity="user", entity_id=user.id, actor_user_id=user.id, request=request)
@@ -420,6 +424,7 @@ def reset_password_with_link(body: ResetLinkIn, db: DB, request: Request) -> Res
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "This reset link has already been used or has expired. Request a new one.")
     now = datetime.now(UTC)
     user.password_hash = hash_password(body.new_password)
+    user.must_change_password = False
     for token in db.scalars(select(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))):
         token.revoked_at = now  # sign out every existing session
     for otp in db.scalars(select(OtpRequest).where(OtpRequest.purpose == OtpPurpose.PASSWORD_RESET, OtpRequest.consumed_at.is_(None),
@@ -435,15 +440,15 @@ def reset_password_with_link(body: ResetLinkIn, db: DB, request: Request) -> Res
 
 @router.post("/google", response_model=TokenOut)
 def google_sign_in(body: GoogleIn, db: DB, request: Request, response: Response) -> TokenOut:
-    """Exchange a Google authorization code. Google sign-in is for patients; they're created on first sign-in."""
-    if body.intent != "patient":
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Physiotherapists sign in with their email and password")
+    """Exchange a Google authorization code. Patients are created on first sign-in; clinic accounts must already exist."""
     try:
         who = google.identity_from_code(body.code, body.redirect_uri)
     except google.GoogleAuthError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
 
     user = db.scalar(select(User).where(User.google_sub == who.sub)) or db.scalar(select(User).where(func.lower(User.email) == who.email))
+    if user is None and body.intent == "physio":
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No clinic account uses this Google email. Register your clinic, or ask your clinic owner to add you.")
     if user is None:
         user = _create_patient_user(db, full_name=who.name, email=who.email)
         user.google_sub = who.sub
@@ -454,8 +459,10 @@ def google_sign_in(body: GoogleIn, db: DB, request: Request, response: Response)
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Super Admin signs in with a password")
         if not user.is_active:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Account disabled")
-        if user.role != UserRole.PATIENT:
+        if body.intent == "patient" and user.role != UserRole.PATIENT:
             raise HTTPException(status.HTTP_409_CONFLICT, CLINIC_ON_PATIENT_PAGE)
+        if body.intent == "physio" and user.role == UserRole.PATIENT:
+            raise HTTPException(status.HTTP_409_CONFLICT, PATIENT_ON_CLINIC_PAGE)
         if user.google_sub is None:
             user.google_sub = who.sub  # link on first Google sign-in (Google has verified the email)
         if user.totp_enabled:
@@ -480,6 +487,26 @@ def google_totp(body: GoogleTotpIn, db: DB, request: Request, response: Response
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────
+
+
+MAX_FAILED_LOGINS = 5
+LOCKOUT = timedelta(minutes=15)
+LOCKED_MESSAGE = "Too many incorrect attempts. Wait 15 minutes, or reset your password with “Forgot password?”."
+
+
+def _recent_failures(db: DB, user: User) -> int:
+    """Wrong passwords or codes for this account in the last 15 minutes, since its last successful sign-in."""
+    since = datetime.now(UTC) - LOCKOUT
+    last_ok = db.scalar(select(func.max(AuditLog.created_at)).where(
+        AuditLog.entity == "user", AuditLog.entity_id == str(user.id), AuditLog.action.in_(("login", "password_reset")), AuditLog.created_at >= since))
+    return db.scalar(select(func.count()).select_from(AuditLog).where(
+        AuditLog.entity == "user", AuditLog.entity_id == str(user.id), AuditLog.action == "login_failed", AuditLog.created_at >= (last_ok or since))) or 0
+
+
+def _failed_login(db: DB, user: User, request: Request) -> None:
+    """Saved straight away: the error response that follows would otherwise roll it back."""
+    audit.record(db, action="login_failed", entity="user", entity_id=user.id, actor_user_id=user.id, request=request)
+    db.commit()
 
 
 def _find_by_identifier(db: DB, identifier: str) -> User | None:
@@ -521,10 +548,51 @@ def _create_patient_user(
     )
     db.add(user)
     db.flush()
-    # Link an existing walk-in record (registered at reception) with the same phone, if any.
-    patient = db.scalar(select(Patient).where(Patient.phone == phone, Patient.user_id.is_(None))) if phone else None
-    if patient:
-        patient.user_id = user.id
-    else:
-        db.add(Patient(user_id=user.id, full_name=full_name, phone=phone, email=user.email))
+    # Always a new record: a clinic's walk-in record is linked only through an invite the clinic sends (patient_link),
+    # never by a mobile number typed here, which nobody has verified.
+    db.add(Patient(user_id=user.id, full_name=full_name, phone=phone, email=user.email))
     return user
+
+
+# ── Clinic invites: link a walk-in record to the patient's account ──────────
+
+
+@router.get("/patient-invite", response_model=PatientInviteInfo)
+def patient_invite_info(t: str, db: DB) -> PatientInviteInfo:
+    patient, clinic_id = patient_link.read_invite(db, t)
+    clinic = db.get(Clinic, clinic_id)
+    return PatientInviteInfo(clinic_name=clinic.name if clinic else "Your clinic", first_name=patient.full_name.split()[0])
+
+
+@router.post("/patient-invite/accept", response_model=PatientInviteInfo)
+def accept_patient_invite(body: PatientInviteAccept, user: CurrentUser, db: DB, request: Request) -> PatientInviteInfo:
+    """The signed-in patient takes the clinic's record into their account."""
+    if user.role != UserRole.PATIENT:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Sign in with your patient account to accept this invite")
+    walk_in, clinic_id = patient_link.read_invite(db, body.token)
+    mine = db.scalar(select(Patient).where(Patient.user_id == user.id))
+    if mine is None:
+        walk_in.user_id = user.id
+    else:
+        patient_link.merge_into(db, walk_in, mine)
+    clinic = db.get(Clinic, clinic_id)
+    audit.record(db, action="link", entity="patient", entity_id=(mine.id if mine else walk_in.id), actor_user_id=user.id, clinic_id=clinic_id,
+                 summary="Accepted clinic invite", request=request)
+    db.commit()
+    return PatientInviteInfo(clinic_name=clinic.name if clinic else "Your clinic", first_name=user.full_name.split()[0])
+
+
+@router.post("/password/change", response_model=TokenOut)
+def change_password(body: PasswordChangeIn, user: CurrentUser, db: DB, request: Request, response: Response) -> TokenOut:
+    """Choose a new password while signed in (required after a temporary one). Signs out every other device."""
+    if user.password_hash is not None:
+        if not body.current_password or not verify_password(body.current_password, user.password_hash):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Your current password is incorrect")
+        if verify_password(body.new_password, user.password_hash):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Choose a password different from the current one")
+    user.password_hash = hash_password(body.new_password)
+    user.must_change_password = False
+    for token in db.scalars(select(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))):
+        token.revoked_at = datetime.now(UTC)
+    audit.record(db, action="password_change", entity="user", entity_id=user.id, actor_user_id=user.id, request=request)
+    return issue_tokens(db, user, request, response)  # a fresh session for this device

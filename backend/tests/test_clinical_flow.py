@@ -79,9 +79,14 @@ def test_walk_in_queue_and_live_token(env):
     t1 = c.post("/clinic/queue", headers=h, json={"branch_id": b, "phone": WALKIN_PHONE, "full_name": "Kavya Rao", "age": 34, "sex": "F", "reason": "Back pain"})
     assert t1.status_code == 201, t1.text
     assert t1.json()["label"] == "T-01" and t1.json()["patient_age"] == 34
-    # The app patient walks in: matched by phone to their existing record.
-    t2 = c.post("/clinic/queue", headers=h, json={"branch_id": b, "phone": APP_PATIENT_PHONE, "full_name": "ignored", "reason": "Knee follow-up"}).json()
-    assert t2["label"] == "T-02" and t2["patient_id"] == env["patient_id"] and t2["patient_name"] == "Aarav Shah"
+    # The app patient walks in. A phone typed at sign-up isn't verified, so reception's entry is a separate walk-in
+    # record (never matched to the app account by phone) until the patient accepts the clinic's invite.
+    t2 = c.post("/clinic/queue", headers=h, json={"branch_id": b, "phone": APP_PATIENT_PHONE, "full_name": "Aarav Shah", "reason": "Knee follow-up"}).json()
+    assert t2["label"] == "T-02" and t2["patient_id"] != env["patient_id"]
+    assert c.get("/me/tokens", headers=env["patient"]).json() == []
+    invite = c.post(f"/clinic/patients/{t2['clinic_patient_id']}/invite", headers=h).json()
+    token = invite["url"].split("t=", 1)[1]
+    assert c.post("/auth/patient-invite/accept", headers=env["patient"], json={"token": token}).status_code == 200
 
     mine = c.get("/me/tokens", headers=env["patient"]).json()
     assert mine[0]["label"] == "T-02" and mine[0]["ahead"] == 1

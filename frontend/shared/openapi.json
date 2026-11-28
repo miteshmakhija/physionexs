@@ -660,7 +660,7 @@
           "auth"
         ],
         "summary": "Google Sign In",
-        "description": "Exchange a Google authorization code. Google sign-in is for patients; they're created on first sign-in.",
+        "description": "Exchange a Google authorization code. Patients are created on first sign-in; clinic accounts must already exist.",
         "operationId": "google_sign_in_auth_google_post",
         "requestBody": {
           "content": {
@@ -735,6 +735,142 @@
             }
           }
         }
+      }
+    },
+    "/auth/patient-invite": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Patient Invite Info",
+        "operationId": "patient_invite_info_auth_patient_invite_get",
+        "parameters": [
+          {
+            "name": "t",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "T"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientInviteInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/patient-invite/accept": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Accept Patient Invite",
+        "description": "The signed-in patient takes the clinic's record into their account.",
+        "operationId": "accept_patient_invite_auth_patient_invite_accept_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatientInviteAccept"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientInviteInfo"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/auth/password/change": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Change Password",
+        "description": "Choose a new password while signed in (required after a temporary one). Signs out every other device.",
+        "operationId": "change_password_auth_password_change_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChangeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/physios": {
@@ -1489,6 +1625,65 @@
             "HTTPBearer": []
           }
         ]
+      }
+    },
+    "/clinic/verification": {
+      "post": {
+        "tags": [
+          "clinic"
+        ],
+        "summary": "Submit Verification",
+        "description": "Council registration for someone who skipped it at sign-up. The profile goes live once a Super Admin verifies it.",
+        "operationId": "submit_verification_clinic_verification_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Clinic-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "X-Clinic-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerificationIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhysioProfileOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/clinic/physio-profile": {
@@ -4316,6 +4511,65 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PrescriptionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/clinic/patients/{cp_id}/invite": {
+      "post": {
+        "tags": [
+          "records"
+        ],
+        "summary": "Invite Patient",
+        "description": "A link the clinic sends the patient (WhatsApp/SMS) to see this file in their Physionexs app.",
+        "operationId": "invite_patient_clinic_patients__cp_id__invite_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "cp_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Cp Id"
+            }
+          },
+          {
+            "name": "X-Clinic-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "X-Clinic-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientInviteOut"
                 }
               }
             }
@@ -14418,6 +14672,16 @@
             "type": "boolean",
             "title": "Totp Enabled"
           },
+          "must_change_password": {
+            "type": "boolean",
+            "title": "Must Change Password",
+            "default": false
+          },
+          "has_password": {
+            "type": "boolean",
+            "title": "Has Password",
+            "default": true
+          },
           "patient_id": {
             "anyOf": [
               {
@@ -15330,6 +15594,33 @@
         ],
         "title": "PackageUseOut"
       },
+      "PasswordChangeIn": {
+        "properties": {
+          "current_password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Password"
+          },
+          "new_password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "New Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "new_password"
+        ],
+        "title": "PasswordChangeIn"
+      },
       "PatientFileOut": {
         "properties": {
           "id": {
@@ -15577,6 +15868,70 @@
           "full_name"
         ],
         "title": "PatientIn"
+      },
+      "PatientInviteAccept": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 20,
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "PatientInviteAccept"
+      },
+      "PatientInviteInfo": {
+        "properties": {
+          "clinic_name": {
+            "type": "string",
+            "title": "Clinic Name"
+          },
+          "first_name": {
+            "type": "string",
+            "title": "First Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "clinic_name",
+          "first_name"
+        ],
+        "title": "PatientInviteInfo"
+      },
+      "PatientInviteOut": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "whatsapp_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Whatsapp Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "expires_at",
+          "whatsapp_url"
+        ],
+        "title": "PatientInviteOut"
       },
       "PatientListItem": {
         "properties": {
@@ -16532,21 +16887,42 @@
             "title": "Password"
           },
           "registration_no": {
-            "type": "string",
-            "maxLength": 60,
-            "minLength": 3,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 60,
+                "minLength": 3
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Registration No"
           },
           "council": {
-            "type": "string",
-            "maxLength": 80,
-            "minLength": 2,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Council"
           },
           "qualification": {
-            "type": "string",
-            "maxLength": 120,
-            "minLength": 2,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Qualification"
           },
           "clinic_name": {
@@ -16572,9 +16948,6 @@
           "email",
           "phone",
           "password",
-          "registration_no",
-          "council",
-          "qualification",
           "clinic_name",
           "city"
         ],
@@ -20143,6 +20516,35 @@
           "created_at"
         ],
         "title": "ValidationPairOut"
+      },
+      "VerificationIn": {
+        "properties": {
+          "registration_no": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 3,
+            "title": "Registration No"
+          },
+          "council": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 2,
+            "title": "Council"
+          },
+          "qualification": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 2,
+            "title": "Qualification"
+          }
+        },
+        "type": "object",
+        "required": [
+          "registration_no",
+          "council",
+          "qualification"
+        ],
+        "title": "VerificationIn"
       },
       "VerificationItem": {
         "properties": {

@@ -41,6 +41,7 @@ import PatientShell from '@/pages/patient/PatientShell'
 import PhysioProfile from '@/pages/patient/PhysioProfile'
 import ClinicPage from '@/pages/patient/ClinicPage'
 import Landing from '@/pages/public/Landing'
+import JoinInvite from '@/pages/public/JoinInvite'
 import PublicShell from '@/pages/public/PublicShell'
 import GoogleCallback from '@/pages/public/GoogleCallback'
 import { Privacy, Terms } from '@/pages/public/Legal'
@@ -68,6 +69,7 @@ const router = createBrowserRouter([
   },
   { path: '/signin', element: <PublicOnly><SignIn /></PublicOnly> },
   { path: '/reset-password', element: <ResetPassword /> },
+  { path: '/join', element: <JoinInvite /> },
   { path: '/terms', element: <Terms /> },
   { path: '/privacy', element: <Privacy /> },
   { path: '/auth/google/callback', element: <GoogleCallback /> },

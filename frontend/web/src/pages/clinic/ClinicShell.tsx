@@ -1,5 +1,8 @@
 import { useAuth } from '@/auth/AuthProvider'
 import { ConsoleLayout, type NavSection } from '@/components/ConsoleLayout'
+import { Link } from 'react-router'
+
+import { MustChangePassword } from '@/components/ChangePassword'
 import { Alert } from '@/components/ui'
 
 export default function ClinicShell() {
@@ -30,11 +33,18 @@ export default function ClinicShell() {
       ],
     },
     { title: 'STAFF MANAGEMENT', items: [...(isOwner ? [{ to: '/clinic/staff', label: 'Staff' }] : []), { to: '/clinic/leave', label: 'My leave' }] },
-    ...(me?.role === 'physio' ? [{ title: 'ACCOUNT', items: [{ to: '/clinic/security', label: 'Security' }] }] : []),
+    { title: 'ACCOUNT', items: [{ to: '/clinic/security', label: 'Password & security' }] },
   ]
 
   const banner =
-    me?.physio_verification === 'pending' ? (
+    isClinician && !me?.physio_verification ? (
+      <div className="mb-6">
+        <Alert tone="warning">
+          Add your council registration to go live: patients can find and book you once it’s verified.{' '}
+          <Link to="/clinic/hours" className="font-semibold underline">Add it now →</Link>
+        </Alert>
+      </div>
+    ) : me?.physio_verification === 'pending' ? (
       <div className="mb-6">
         <Alert tone="warning">
           Your council registration is being verified. You can set up your clinic now — your public profile goes live
@@ -47,11 +57,12 @@ export default function ClinicShell() {
       </div>
     ) : null
 
+  if (me?.must_change_password) return <MustChangePassword />
   return (
     <ConsoleLayout
       badge="PRACTICE CONSOLE"
       sections={sections}
-      subtitle={membership ? `${membership.clinic_name} · ${isOwner ? 'Doctor-Admin' : 'Staff'}` : undefined}
+      subtitle={membership ? `${membership.clinic_name} · ${isOwner ? 'Doctor-Admin' : membership.role === 'physio' ? 'Physiotherapist' : 'Staff'}` : undefined}
       banner={banner}
     />
   )

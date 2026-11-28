@@ -48,6 +48,8 @@ export default function PatientFile() {
         )}
       </div>
 
+      {!p.has_app && <InviteToApp cpId={p.id} clinicId={clinicId} hasPhone={!!p.phone} />}
+
       <RedFlagBanner file={p} clinicId={clinicId} />
 
       <div className="mt-6 grid gap-3 sm:grid-cols-3">
@@ -392,5 +394,43 @@ function Packages({ cpId, clinicId }: { cpId: string; clinicId: string }) {
         })}
       </ul>
     </Section>
+  )
+}
+
+/** Walk-ins see their plan in the app only after accepting the clinic's invite (records are never linked by phone). */
+function InviteToApp({ cpId, clinicId, hasPhone }: { cpId: string; clinicId: string; hasPhone: boolean }) {
+  const [copied, setCopied] = useState(false)
+  const invite = useMutation({ mutationFn: () => api<Schemas['PatientInviteOut']>(`/clinic/patients/${cpId}/invite`, { method: 'POST', clinicId }) })
+  const copy = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopied(true)
+    } catch {
+      window.prompt('Copy this link', url)
+    }
+  }
+  return (
+    <div className="mt-5 flex flex-wrap items-center gap-3 border border-line p-4 text-[14px]">
+      <p className="min-w-0 flex-1">
+        <span className="font-semibold">Not on the Physionexs app yet.</span>{' '}
+        <span className="text-muted">Send an invite so they can see their exercises, prescriptions and progress.</span>
+      </p>
+      {invite.data ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {invite.data.whatsapp_url && (
+            <a href={invite.data.whatsapp_url} target="_blank" rel="noopener noreferrer" className="flex h-10 items-center bg-ink px-4 text-[12px] font-semibold uppercase tracking-[0.09em] text-white hover:bg-ink-2">
+              Send on WhatsApp
+            </a>
+          )}
+          <Button variant="secondary" className="!h-10" onClick={() => void copy(invite.data.url)}>{copied ? 'Link copied' : 'Copy link'}</Button>
+          <span className="w-full text-[12px] text-muted">Valid for 14 days, and works once.</span>
+        </div>
+      ) : (
+        <Button variant="secondary" className="!h-10" loading={invite.isPending} onClick={() => invite.mutate()}>
+          {hasPhone ? 'Invite to the app' : 'Get invite link'}
+        </Button>
+      )}
+      {invite.error && <p className="w-full text-[13px] text-danger">{(invite.error as Error).message}</p>}
+    </div>
   )
 }

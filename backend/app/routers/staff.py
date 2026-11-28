@@ -78,7 +78,8 @@ def add_staff(body: StaffIn, member: Owner, user: CurrentUser, db: DB, request: 
     if body.phone and (holder := db.scalar(select(User.id).where(User.phone == body.phone))) and (person is None or holder != person.id):
         raise HTTPException(status.HTTP_409_CONFLICT, "This mobile number is already used by another account")
     if person is None:
-        person = User(full_name=body.full_name, email=email, phone=body.phone, password_hash=hash_password(body.password), role=UserRole.STAFF)
+        person = User(full_name=body.full_name, email=email, phone=body.phone, password_hash=hash_password(body.password), role=UserRole.STAFF,
+                      must_change_password=True)  # temporary: they choose their own at first sign-in
         db.add(person)
         db.flush()
     if db.scalar(select(ClinicMember.id).where(ClinicMember.clinic_id == member.clinic_id, ClinicMember.user_id == person.id)):
@@ -133,6 +134,7 @@ def update_staff(member_id: uuid.UUID, body: StaffUpdate, member: Owner, user: C
             person.full_name = account["full_name"]
         if account.get("password"):
             person.password_hash = hash_password(account["password"])
+            person.must_change_password = True
             for token in db.scalars(select(RefreshToken).where(RefreshToken.user_id == person.id, RefreshToken.revoked_at.is_(None))):
                 token.revoked_at = datetime.now(UTC)  # new password: sign them out everywhere
     if changes.get("clinical_access") and (changes.get("role") or m.role) != MembershipRole.STAFF:

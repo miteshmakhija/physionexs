@@ -35,6 +35,8 @@ def build_me(db: Session, user: User) -> MeOut:
         role=user.role,
         avatar_url=user.avatar_url,
         totp_enabled=user.totp_enabled,
+        must_change_password=user.must_change_password,
+        has_password=user.password_hash is not None,
         patient_id=patient_id,
         physio_verification=verification,
         memberships=[

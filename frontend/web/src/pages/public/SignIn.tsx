@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 
 import { homePathFor, useAuth } from '@/auth/AuthProvider'
@@ -20,7 +21,7 @@ export default function SignIn() {
   if (!audience) return <Chooser />
   return (
     <Shell>
-      {audience === 'patient' ? <PatientAuth onDone={done} next={next} /> : <PhysioAuth onDone={done} next={next} initialMode={params.get('mode') === 'register' ? 'register' : 'signin'} />}
+      {audience === 'patient' ? <PatientAuth onDone={done} next={next} initialMode={params.get('mode') === 'register' ? 'register' : null} /> : <PhysioAuth onDone={done} next={next} initialMode={params.get('mode') === 'register' ? 'register' : 'signin'} />}
     </Shell>
   )
 }
@@ -32,6 +33,7 @@ function Shell({ children, footer }: { children: ReactNode; footer?: ReactNode }
         <Link to="/" className="mb-8 flex justify-center"><Logo className="h-10" /></Link>
         <Card className="p-6 sm:p-8">{children}</Card>
         {footer}
+        <p className="mt-5 text-center"><Link to="/" className="eyebrow hover:!text-ink">← physionexs.com</Link></p>
       </div>
     </div>
   )
@@ -131,12 +133,35 @@ function useRun() {
 
 // ── Patient ─────────────────────────────────────────────────────────────────
 
-function PatientAuth({ onDone, next }: { onDone: (me: Me) => void; next: string | null }) {
-  const [emailMode, setEmailMode] = useState<'signin' | 'register' | 'forgot'>('signin')
+/** The physio a signed-out visitor was booking with, from `next` (/app/book/:id). */
+function useBookingPhysio(next: string | null) {
+  const id = /^\/app\/book\/([0-9a-f-]{36})/.exec(next ?? '')?.[1]
+  return useQuery({ queryKey: ['physio', id], queryFn: () => api<Schemas['PhysioDetail']>(`/physios/${id}`), enabled: !!id, staleTime: 60_000 })
+}
+
+function PatientAuth({ onDone, next, initialMode }: { onDone: (me: Me) => void; next: string | null; initialMode: 'register' | null }) {
+  const booking = useBookingPhysio(next)
+  const fromBooking = !!next?.startsWith('/app/book/')
+  const fromInvite = !!next?.startsWith('/join')
+  // Most people arriving from Book or an invite are new: open on sign-up (they can switch to sign in).
+  const [emailMode, setEmailMode] = useState<'signin' | 'register' | 'forgot'>(initialMode ?? (fromBooking || fromInvite ? 'register' : 'signin'))
   if (emailMode === 'forgot') return <ForgotPassword onBack={() => setEmailMode('signin')} />
+  const register = emailMode === 'register'
+  const who = booking.data?.full_name
+  const title = fromBooking
+    ? register ? (who ? `Create a free account to book with ${who}` : 'Create a free account to book') : (who ? `Sign in to book with ${who}` : 'Sign in to book')
+    : register ? 'Create your account' : 'Welcome back'
+  const sub = fromBooking
+    ? 'It takes a minute. You’ll come straight back to pick a time.'
+    : fromInvite
+      ? 'Then your clinic’s records are added to your account.'
+      : register ? 'Book physios, follow your exercise plan and track your recovery.' : 'Sign in to book physios and follow your recovery plan.'
   return (
     <div className="space-y-5">
-      <Heading title={emailMode === 'register' ? 'Create your account' : 'Welcome to Physionexs'} sub="Sign in to book physios and follow your recovery plan." />
+      {fromBooking && next && (
+        <Link to={next.replace(/^\/app\/book\//, '/physios/')} className="eyebrow hover:underline">← Back to the profile</Link>
+      )}
+      <Heading title={title} sub={sub} />
       <GoogleButton intent="patient" next={next} />
       <Divider />
       <PatientEmail mode={emailMode} setMode={setEmailMode} onDone={onDone} />
@@ -250,49 +275,25 @@ function ForgotPassword({ onBack }: { onBack: () => void }) {
 
 // ── Physiotherapist / clinic team ───────────────────────────────────────────
 
-type Role = 'doctor' | 'staff'
-
-function RoleTabs({ value, onChange }: { value: Role; onChange: (r: Role) => void }) {
-  const tabs: { value: Role; title: string; sub: string }[] = [
-    { value: 'doctor', title: 'Doctor-Admin', sub: 'Owner · full access' },
-    { value: 'staff', title: 'Staff', sub: 'No billing / analytics' },
-  ]
-  return (
-    <div>
-      <p className="mb-2 text-[13px] font-semibold text-ink-2">Sign in as</p>
-      <div className="grid grid-cols-2 gap-1 rounded-lg bg-canvas p-1 ring-1 ring-line" role="tablist">
-        {tabs.map((t) => (
-          <button
-            key={t.value}
-            type="button"
-            role="tab"
-            aria-selected={value === t.value}
-            onClick={() => onChange(t.value)}
-            className={cx('rounded-md px-3 py-2.5 text-center transition', value === t.value ? 'bg-white shadow-[0_1px_3px_rgb(0_0_0/0.08)]' : 'hover:bg-white/60')}
-          >
-            <span className={cx('block text-[15px] font-semibold', value === t.value ? 'text-brand' : 'text-ink-2')}>{t.title}</span>
-            <span className="block text-[12px] text-muted">{t.sub}</span>
-          </button>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-function PhysioAuth({ onDone, initialMode }: { onDone: (me: Me) => void; next: string | null; initialMode: 'signin' | 'register' }) {
-  const [role, setRole] = useState<Role>('doctor')
+function PhysioAuth({ onDone, next, initialMode }: { onDone: (me: Me) => void; next: string | null; initialMode: 'signin' | 'register' }) {
   const [mode, setMode] = useState<'signin' | 'register' | 'forgot'>(initialMode)
   if (mode === 'forgot') return <ForgotPassword onBack={() => setMode('signin')} />
   if (mode === 'register') return <PhysioRegister onDone={onDone} onSignIn={() => setMode('signin')} />
+  // One form for the whole clinic team: the account decides what they see (owner, physiotherapist or staff).
   return (
     <div className="space-y-5">
       <Heading title="Practice console" sub="Sign in to run your clinic." />
-      <RoleTabs value={role} onChange={setRole} />
-      {role === 'doctor' ? (
-        <DoctorSignIn onDone={onDone} onForgot={() => setMode('forgot')} onRegister={() => setMode('register')} />
-      ) : (
-        <StaffSignIn onDone={onDone} onForgot={() => setMode('forgot')} />
-      )}
+      <GoogleButton intent="physio" next={next} label="Sign in with Google" />
+      <Divider />
+      <PasswordSignIn onDone={onDone} onForgot={() => setMode('forgot')} />
+      <p className="text-center text-[13px] text-muted">
+        New clinic? <button type="button" onClick={() => setMode('register')} className="font-semibold text-ink underline">Register your clinic</button>
+      </p>
+      <p className="border-t border-line pt-4 text-center text-[12.5px] text-muted">
+        Part of a clinic team? Sign in with the email your clinic owner added you with.
+        <br />
+        Looking for care? <Link to="/signin?as=patient" className="font-semibold text-ink underline">Patient sign in →</Link>
+      </p>
     </div>
   )
 }
@@ -334,27 +335,6 @@ function PasswordSignIn({ onDone, onForgot }: { onDone: (me: Me) => void; onForg
   )
 }
 
-function DoctorSignIn({ onDone, onForgot, onRegister }: { onDone: (me: Me) => void; onForgot: () => void; onRegister: () => void }) {
-  return (
-    <div className="space-y-5">
-      <PasswordSignIn onDone={onDone} onForgot={onForgot} />
-      <p className="text-center text-[13px] text-muted">
-        New to Physionexs? <button type="button" onClick={onRegister} className="font-semibold text-ink underline">Register your clinic</button>
-      </p>
-    </div>
-  )
-}
-
-/** Clinic team members. They can't register — the Doctor-Admin adds them under Staff management with a temporary password. */
-function StaffSignIn({ onDone, onForgot }: { onDone: (me: Me) => void; onForgot: () => void }) {
-  return (
-    <div className="space-y-5">
-      <PasswordSignIn onDone={onDone} onForgot={onForgot} />
-      <p className="text-center text-[12.5px] text-muted">Use the email and temporary password your clinic’s Doctor-Admin gave you. Not added yet? Ask them to add you under Staff management.</p>
-    </div>
-  )
-}
-
 const PLANS = [
   { value: 'monthly', label: 'Monthly', price: '₹500', unit: '/mo', note: null, fine: 'No fee on app bookings' },
   { value: 'yearly', label: 'Yearly', price: '₹5,000', unit: '/yr', note: '2 mo free', fine: 'No fee on app bookings' },
@@ -363,7 +343,7 @@ const PLANS = [
 
 function PhysioRegister({ onDone, onSignIn }: { onDone: (me: Me) => void; onSignIn: () => void }) {
   const { registerPhysio } = useAuth()
-  const [form, setForm] = useState({ full_name: '', email: '', phone: '', password: '', registration_no: '', council: '', qualification: '', clinic_name: '', city: '' })
+  const [form, setForm] = useState({ full_name: '', email: '', phone: '', password: '', clinic_name: '', city: '' })
   const [plan, setPlan] = useState<'monthly' | 'yearly' | 'commission'>('monthly')
   const { busy, error, run } = useRun()
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm({ ...form, [k]: e.target.value })
@@ -374,20 +354,13 @@ function PhysioRegister({ onDone, onSignIn }: { onDone: (me: Me) => void; onSign
   const chosen = PLANS.find((p) => p.value === plan)!
   return (
     <div className="space-y-5">
-      <Heading title="Register your clinic" sub="You’ll be the clinic’s Doctor-Admin. Add your staff after signing in." />
+      <Heading title="Register your clinic" sub="Takes a minute. You’ll add your council registration from the console to go live for bookings." />
       <form onSubmit={submit} className="space-y-4">
         {error && <Alert>{error}</Alert>}
         <Field label="Full name" required><Input value={form.full_name} onChange={set('full_name')} placeholder="Dr. Ananya Sharma" required minLength={2} /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Email" required><Input type="email" value={form.email} onChange={set('email')} autoComplete="email" required /></Field>
           <Field label="Mobile" required><Input type="tel" value={form.phone} onChange={set('phone')} autoComplete="tel" required /></Field>
-        </div>
-        <Field label="Physiotherapy Council Registration No." required hint="We verify this with your national / state council before your profile goes live.">
-          <Input value={form.registration_no} onChange={set('registration_no')} required minLength={3} />
-        </Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Council" required><Input value={form.council} onChange={set('council')} placeholder="IAP, HCPC, APTA…" required minLength={2} /></Field>
-          <Field label="Qualification" required><Input value={form.qualification} onChange={set('qualification')} placeholder="MPT (Ortho)" required minLength={2} /></Field>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Clinic name" required><Input value={form.clinic_name} onChange={set('clinic_name')} required minLength={2} /></Field>
@@ -408,7 +381,7 @@ function PhysioRegister({ onDone, onSignIn }: { onDone: (me: Me) => void; onSign
           <p className="mt-2 text-[12px] text-muted">
             {plan === 'commission'
               ? 'No monthly or yearly fee. Physionexs keeps 3% of each booking patients pay through the app; the rest is settled to your account.'
-              : `${chosen.label} subscription with a 14-day free trial. No transaction fee on bookings patients pay through the app.`}
+              : `${chosen.label} subscription with a 14-day free trial — no card needed. No transaction fee on bookings patients pay through the app.`}
           </p>
         </div>
         <Field label="Password" required hint="At least 8 characters.">

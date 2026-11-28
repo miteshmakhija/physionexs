@@ -318,7 +318,7 @@ export interface paths {
         put?: never;
         /**
          * Google Sign In
-         * @description Exchange a Google authorization code. Google sign-in is for patients; they're created on first sign-in.
+         * @description Exchange a Google authorization code. Patients are created on first sign-in; clinic accounts must already exist.
          */
         post: operations["google_sign_in_auth_google_post"];
         delete?: never;
@@ -338,6 +338,63 @@ export interface paths {
         put?: never;
         /** Google Totp */
         post: operations["google_totp_auth_google_totp_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/patient-invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Patient Invite Info */
+        get: operations["patient_invite_info_auth_patient_invite_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/patient-invite/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Patient Invite
+         * @description The signed-in patient takes the clinic's record into their account.
+         */
+        post: operations["accept_patient_invite_auth_patient_invite_accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/password/change": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Password
+         * @description Choose a new password while signed in (required after a temporary one). Signs out every other device.
+         */
+        post: operations["change_password_auth_password_change_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -554,6 +611,26 @@ export interface paths {
         get: operations["my_points_me_points_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinic/verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Verification
+         * @description Council registration for someone who skipped it at sign-up. The profile goes live once a Super Admin verifies it.
+         */
+        post: operations["submit_verification_clinic_verification_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1281,6 +1358,26 @@ export interface paths {
         get: operations["get_prescription_clinic_prescriptions__rx_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinic/patients/{cp_id}/invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite Patient
+         * @description A link the clinic sends the patient (WhatsApp/SMS) to see this file in their Physionexs app.
+         */
+        post: operations["invite_patient_clinic_patients__cp_id__invite_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4285,6 +4382,16 @@ export interface components {
             avatar_url: string | null;
             /** Totp Enabled */
             totp_enabled: boolean;
+            /**
+             * Must Change Password
+             * @default false
+             */
+            must_change_password: boolean;
+            /**
+             * Has Password
+             * @default true
+             */
+            has_password: boolean;
             /** Patient Id */
             patient_id?: string | null;
             physio_verification?: components["schemas"]["VerificationStatus"] | null;
@@ -4601,6 +4708,13 @@ export interface components {
             /** Note */
             note: string | null;
         };
+        /** PasswordChangeIn */
+        PasswordChangeIn: {
+            /** Current Password */
+            current_password?: string | null;
+            /** New Password */
+            new_password: string;
+        };
         /** PatientFileOut */
         PatientFileOut: {
             /**
@@ -4657,6 +4771,30 @@ export interface components {
             /** Age */
             age?: number | null;
             sex?: components["schemas"]["Sex"] | null;
+        };
+        /** PatientInviteAccept */
+        PatientInviteAccept: {
+            /** Token */
+            token: string;
+        };
+        /** PatientInviteInfo */
+        PatientInviteInfo: {
+            /** Clinic Name */
+            clinic_name: string;
+            /** First Name */
+            first_name: string;
+        };
+        /** PatientInviteOut */
+        PatientInviteOut: {
+            /** Url */
+            url: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Whatsapp Url */
+            whatsapp_url: string | null;
         };
         /** PatientListItem */
         PatientListItem: {
@@ -4943,11 +5081,11 @@ export interface components {
             /** Password */
             password: string;
             /** Registration No */
-            registration_no: string;
+            registration_no?: string | null;
             /** Council */
-            council: string;
+            council?: string | null;
             /** Qualification */
-            qualification: string;
+            qualification?: string | null;
             /** Clinic Name */
             clinic_name: string;
             /** City */
@@ -6096,6 +6234,15 @@ export interface components {
              */
             created_at: string;
         };
+        /** VerificationIn */
+        VerificationIn: {
+            /** Registration No */
+            registration_no: string;
+            /** Council */
+            council: string;
+            /** Qualification */
+            qualification: string;
+        };
         /** VerificationItem */
         VerificationItem: {
             /**
@@ -6750,6 +6897,103 @@ export interface operations {
             };
         };
     };
+    patient_invite_info_auth_patient_invite_get: {
+        parameters: {
+            query: {
+                t: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatientInviteInfo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_patient_invite_auth_patient_invite_accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatientInviteAccept"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatientInviteInfo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_password_auth_password_change_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordChangeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     search_physios_get: {
         parameters: {
             query?: {
@@ -7120,6 +7364,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PointsOut"];
+                };
+            };
+        };
+    };
+    submit_verification_clinic_verification_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Clinic-Id": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerificationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhysioProfileOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -8664,6 +8943,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PrescriptionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    invite_patient_clinic_patients__cp_id__invite_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Clinic-Id": string;
+            };
+            path: {
+                cp_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatientInviteOut"];
                 };
             };
             /** @description Validation Error */

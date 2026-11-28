@@ -33,6 +33,8 @@ class User(UUIDPk, Timestamps, Base):
 
     totp_secret: Mapped[str | None] = mapped_column(String(64))
     totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Set when a clinic owner chooses the password (new staff, or a reset from Staff); cleared once they pick their own.
+    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

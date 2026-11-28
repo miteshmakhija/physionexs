@@ -413,3 +413,9 @@ class ProgressOut(BaseModel):
     pain_now: float | None
     pain_start: float | None
     unlogged_doses_today: int
+
+
+class PatientInviteOut(BaseModel):
+    url: str
+    expires_at: datetime
+    whatsapp_url: str | None  # opens WhatsApp with the message ready, when the patient has a mobile number
