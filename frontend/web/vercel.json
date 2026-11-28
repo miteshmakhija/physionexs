@@ -2,6 +2,10 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     { "source": "/api/:path*", "destination": "https://physionexs-api.vercel.app/:path*" },
-    { "source": "/((?!api/|brand/|assets/|favicon.ico|robots.txt|sitemap.xml).*)", "destination": "/index.html" }
+    { "source": "/sitemap.xml", "destination": "https://physionexs-api.vercel.app/seo/sitemap.xml" },
+    { "source": "/find", "destination": "https://physionexs-api.vercel.app/seo/find" },
+    { "source": "/physios/:id", "destination": "https://physionexs-api.vercel.app/seo/physios/:id" },
+    { "source": "/clinics/:id", "destination": "https://physionexs-api.vercel.app/seo/clinics/:id" },
+    { "source": "/((?!api/|brand/|assets/|favicon.ico|robots.txt|sitemap.xml|spa.html).*)", "destination": "/spa.html" }
   ]
 }

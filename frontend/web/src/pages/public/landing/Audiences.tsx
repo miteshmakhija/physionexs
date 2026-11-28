@@ -4,8 +4,8 @@
 const PATIENTS = [
   { title: 'Find & book', body: 'Search physiotherapists near you, book in-clinic or online and pay securely.' },
   { title: 'Follow your plan', body: 'Today’s exercises with steps and videos, and medicines with reminders.' },
-  { title: '30-second daily check-in', body: 'Tell your physio how you’re doing. Warning signs get immediate advice.', pilot: true },
-  { title: 'See your progress', body: 'Your knee bend against your physio’s target, pain trends and exercise streaks.', pilot: true },
+  { title: '30-second daily check-in', body: 'Tell your physio how you’re doing. Warning signs get immediate advice.' },
+  { title: 'See your progress', body: 'Your knee bend against your physio’s target, pain trends and exercise streaks.' },
   { title: 'Hear from your physio', body: 'Plan changes, results and reminders as they happen.' },
 ]
 
@@ -17,9 +17,9 @@ const CLINICS = [
   { title: 'AI assist', body: 'Plain-language flag explanations, 7-day summaries and visit-note drafts.', pilot: true },
 ]
 
-function List({ title, items }: { title: string; items: { title: string; body: string; pilot?: boolean }[] }) {
+function List({ id, title, items, note }: { id?: string; title: string; items: { title: string; body: string; pilot?: boolean }[]; note?: string }) {
   return (
-    <div>
+    <div id={id} className="scroll-mt-8">
       <h3 className="text-[18px] font-bold tracking-[-0.02em]">{title}</h3>
       <ul className="mt-4 divide-y divide-line border-y border-line">
         {items.map((f) => (
@@ -32,6 +32,7 @@ function List({ title, items }: { title: string; items: { title: string; body: s
           </li>
         ))}
       </ul>
+      {note && <p className="mt-3 text-[13px] leading-relaxed text-muted">{note}</p>}
     </div>
   )
 }
@@ -47,8 +48,11 @@ export function Audiences() {
         Patients and their physiotherapists work from the same plan and the same data — and the clinic runs from the same place.
       </p>
       <div className="mt-8 grid gap-10 md:grid-cols-2">
-        <List title="For patients" items={PATIENTS} />
-        <List title="For physiotherapists & clinics" items={CLINICS} />
+        <List title="For patients" items={PATIENTS} note="Daily check-ins and progress tracking are available when your clinic has switched them on." />
+        <List
+          id="clinics" title="For physiotherapists & clinics" items={CLINICS}
+          note="Pilot features are switched on per clinic. Treat knee-replacement patients? Become a pilot clinic below."
+        />
       </div>
     </section>
   )

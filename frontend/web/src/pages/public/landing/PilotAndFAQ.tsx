@@ -85,7 +85,7 @@ const FAQ = [
   },
   {
     q: 'Which conditions does it support?',
-    a: 'Booking, records and exercise plans work for any physiotherapy. Recovery tracking, check-ins and AI assist are being piloted for knee replacement first.',
+    a: 'Booking, records and exercise plans work for any physiotherapy. Recovery tracking, check-ins and AI assist are launching with knee replacement first, at participating clinics.',
   },
   {
     q: 'What does it cost a clinic?',

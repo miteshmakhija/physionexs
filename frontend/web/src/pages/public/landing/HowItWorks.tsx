@@ -28,8 +28,8 @@ const STEPS = [
   {
     n: '02',
     title: 'Check in & measure',
-    body: 'You follow your plan and answer a 30-second daily check-in. Your physio records measurements at visits; camera measurement is being validated.',
-    help: 'On-device AI camera · in validation',
+    body: 'You follow your plan and answer a 30-second daily check-in. Your physio records measurements like knee bend at visits, and soon your phone camera can too.',
+    help: 'On-device AI camera · coming soon',
   },
   {
     n: '03',
@@ -74,10 +74,7 @@ export function Gap() {
 export function HowItWorks() {
   return (
     <section id="how" aria-labelledby="how-heading" className="scroll-mt-8 border-t border-line pt-12">
-      <div className="flex flex-wrap items-center gap-3">
-        <p className="eyebrow">How it works</p>
-        <span className="eyebrow rounded-sm border border-line-strong px-2 py-0.5 !text-ink">{approach.status}</span>
-      </div>
+      <p className="eyebrow">How it works</p>
       <h2 id="how-heading" className="mt-3 max-w-3xl text-[30px] font-extrabold leading-[1.1] tracking-[-0.03em] sm:text-[40px]">
         One loop between you and your physio — with AI that notices early.
       </h2>

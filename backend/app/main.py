@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
-from app.routers import admin, admin_platform, ai, auth, billing, bookings, care, checkins, clinic, cron, exercises, health, insights, notifications, physios, platform, practice, queue, records, staff, twin, webhooks
+from app.routers import admin, admin_platform, ai, auth, billing, bookings, care, checkins, clinic, cron, exercises, health, insights, notifications, physios, platform, practice, queue, records, seo, staff, twin, webhooks
 from app.services import push  # noqa: F401  (registers the after-commit push hook)
 
 settings = get_settings()
@@ -51,3 +51,4 @@ app.include_router(practice.router)
 app.include_router(staff.router)
 app.include_router(cron.router)
 app.include_router(webhooks.router)
+app.include_router(seo.router)
