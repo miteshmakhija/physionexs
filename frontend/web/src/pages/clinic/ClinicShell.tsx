@@ -1,10 +1,11 @@
 import { useAuth } from '@/auth/AuthProvider'
+import { currentMembership, switchClinic } from '@/auth/useClinic'
 import { ConsoleLayout, type NavSection } from '@/components/ConsoleLayout'
 import { useMutation } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import { MustChangePassword } from '@/components/ChangePassword'
-import { Alert, Button } from '@/components/ui'
+import { Alert, Button, Select } from '@/components/ui'
 import { api, refreshSession } from '@/lib/api'
 
 const ROLE_LABEL = { owner: 'Owner', physio: 'Physiotherapist', staff: 'Staff' } as const
@@ -30,7 +31,7 @@ function ClinicInvite({ member_id, clinic_name, role }: { member_id: string; cli
 
 export default function ClinicShell() {
   const { me } = useAuth()
-  const membership = me?.memberships[0]
+  const membership = currentMembership(me)
   const isOwner = membership?.role === 'owner'
   const isClinician = isOwner || membership?.role === 'physio' // has a physio profile and hours
   const canTreat = membership?.can_treat ?? isClinician
@@ -87,6 +88,14 @@ export default function ClinicShell() {
       badge="PRACTICE CONSOLE"
       sections={sections}
       subtitle={membership ? `${membership.clinic_name} · ${isOwner ? 'Doctor-Admin' : membership.role === 'physio' ? 'Physiotherapist' : 'Staff'}` : undefined}
+      switcher={(me?.memberships.length ?? 0) > 1 && membership ? (
+        <label className="mt-3 block">
+          <span className="sr-only">Clinic</span>
+          <Select value={membership.clinic_id} onChange={(e) => switchClinic(e.target.value)} className="h-9 text-[13px]">
+            {me?.memberships.map((m) => <option key={m.clinic_id} value={m.clinic_id}>{m.clinic_name}</option>)}
+          </Select>
+        </label>
+      ) : undefined}
       banner={invites.length ? <>{invites.map((i) => <ClinicInvite key={i.member_id} {...i} />)}{banner}</> : banner}
     />
   )

@@ -20,7 +20,9 @@ from app.core.security import hash_password
 from app.models.clinic import Branch, Clinic, ClinicMember, MembershipRole, PhysioProfile
 from app.models.engagement import Notification
 from app.models.hr import Attendance, AttendanceStatus, LeaveRequest, LeaveStatus, LeaveType, Payslip, PayslipStatus
+from app.models.platform import AuditLog
 from app.models.user import RefreshToken, User, UserRole
+from app.routers.auth import send_sign_in_link
 from app.schemas.business import AttendanceDay, AttendanceIn, LeaveIn, LeaveOut, PayrollOut, PayslipOut, StaffIn, StaffOut, StaffUpdate
 from app.services import audit
 from app.services import email as mailer
@@ -50,7 +52,8 @@ def _staff_out(db: Session, m: ClinicMember, day: date | None = None) -> StaffOu
     return StaffOut(
         id=m.id, user_id=user.id, full_name=user.full_name, phone=user.phone, email=user.email, role=m.role, job_title=m.job_title, department=m.department,
         employee_code=m.employee_code, monthly_salary_paise=m.monthly_salary_paise, branch_id=m.branch_id, branch_name=branch.name if branch else None,
-        joined_on=m.joined_on, is_active=m.is_active, invite_pending=m.invite_pending, clinical_access=m.clinical_access, today=att.status if att else None,
+        joined_on=m.joined_on, is_active=m.is_active, invite_pending=m.invite_pending, has_password=user.password_hash is not None,
+        can_send_link=m.is_active and _clinic_owns_account(db, user, m), clinical_access=m.clinical_access, today=att.status if att else None,
         check_in=att.check_in if att else None, check_out=att.check_out if att else None,
     )
 
@@ -68,7 +71,7 @@ def list_staff(member: Owner, db: DB, include_inactive: bool = False) -> list[St
 
 @router.post("/staff", response_model=StaffOut, status_code=status.HTTP_201_CREATED)
 def add_staff(body: StaffIn, member: Owner, user: CurrentUser, db: DB, request: Request) -> StaffOut:
-    """Add a team member. They sign in on the practice console with this email and the temporary password.
+    """Add a team member. They're emailed a link to choose their password (or the owner sets a temporary one).
 
     Someone who already has an account (they work at another clinic, or run their own) is invited instead: they get
     no access until they accept, the temporary password is ignored, and this clinic can never change their sign-in.
@@ -85,8 +88,9 @@ def add_staff(body: StaffIn, member: Owner, user: CurrentUser, db: DB, request: 
         raise HTTPException(status.HTTP_409_CONFLICT, "This mobile number is already used by another account")
     existing = person is not None
     if person is None:
-        person = User(full_name=body.full_name, email=email, phone=body.phone, password_hash=hash_password(body.password), role=UserRole.STAFF,
-                      must_change_password=True)  # temporary: they choose their own at first sign-in
+        person = User(full_name=body.full_name, email=email, phone=body.phone, role=UserRole.STAFF,
+                      password_hash=hash_password(body.password) if body.password else None,
+                      must_change_password=bool(body.password))  # temporary: they choose their own at first sign-in
         db.add(person)
         db.flush()
     if db.scalar(select(ClinicMember.id).where(ClinicMember.clinic_id == member.clinic_id, ClinicMember.user_id == person.id)):
@@ -110,7 +114,47 @@ def add_staff(body: StaffIn, member: Owner, user: CurrentUser, db: DB, request: 
     db.commit()
     if existing:
         _send_team_invite(db, person, member.clinic_id, user)
-    return _staff_out(db, m)
+        return _staff_out(db, m)
+    out = _staff_out(db, m)
+    if not body.password:
+        out.link_sent = _try_send_link(db, person, m, user, request)
+    return out
+
+
+LINKS_PER_DAY = 5
+
+
+def _try_send_link(db: Session, person: User, m: ClinicMember, sender: User, request: Request) -> bool:
+    clinic = db.get(Clinic, m.clinic_id)
+    try:
+        send_sign_in_link(person, clinic.name, sender.full_name)
+    except mailer.EmailError:
+        return False
+    audit.record(db, action="sign_in_link_sent", entity="user", entity_id=person.id, actor_user_id=sender.id, clinic_id=m.clinic_id, request=request)
+    db.commit()
+    return True
+
+
+@router.post("/staff/{member_id}/send-link", response_model=StaffOut)
+def send_staff_link(member_id: uuid.UUID, member: Owner, user: CurrentUser, db: DB, request: Request) -> StaffOut:
+    """Email a team member a link to set their password: for a new starter, or when they've forgotten it.
+
+    Their current password keeps working until they use the link.
+    """
+    m = _member(db, member.clinic_id, member_id)
+    person = db.get(User, m.user_id)
+    if not m.is_active or not _clinic_owns_account(db, person, m) or not person.email:
+        raise HTTPException(status.HTTP_409_CONFLICT, ACCOUNT_NOT_YOURS)
+    since = datetime.now(UTC) - timedelta(days=1)
+    sent = db.scalar(select(func.count()).select_from(AuditLog).where(
+        AuditLog.action == "sign_in_link_sent", AuditLog.entity_id == str(person.id), AuditLog.created_at >= since)) or 0
+    if sent >= LINKS_PER_DAY:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Several links were sent today already. Ask them to check their spam folder, or try tomorrow.")
+    if not _try_send_link(db, person, m, user, request):
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "We couldn't send the email just now. Please try again in a minute.")
+    out = _staff_out(db, m)
+    out.link_sent = True
+    return out
 
 
 def _send_team_invite(db: Session, person: User, clinic_id: uuid.UUID, inviter: User) -> None:

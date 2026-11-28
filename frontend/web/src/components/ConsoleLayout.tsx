@@ -21,11 +21,14 @@ export function ConsoleLayout({
   sections,
   subtitle,
   banner,
+  switcher,
 }: {
   badge: string
   sections: NavSection[]
   subtitle?: string
   banner?: ReactNode
+  /** Shown under the badge, e.g. a clinic picker for people who work at more than one. */
+  switcher?: ReactNode
 }) {
   const { me, logout } = useAuth()
   const [open, setOpen] = useState(false)
@@ -35,6 +38,7 @@ export function ConsoleLayout({
       <div className="px-2 pt-1">
         <Link to="/" aria-label="Physionexs home" className="inline-block"><Logo className="h-8" /></Link>
         <p className="eyebrow mt-3">{badge}</p>
+        {switcher}
       </div>
       {sections.map((s, i) => (
         <div key={s.title ?? i}>

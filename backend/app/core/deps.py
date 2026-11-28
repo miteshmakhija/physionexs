@@ -3,7 +3,7 @@ from collections.abc import Callable
 from typing import Annotated
 
 import jwt
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -17,8 +17,13 @@ DB = Annotated[Session, Depends(get_db)]
 
 _bearer = HTTPBearer(auto_error=False)
 
+# All a temporary password allows: load your account and choose a new password (refresh and logout don't need a user).
+TEMPORARY_PASSWORD_ROUTES = {"/auth/me", "/auth/password/change"}
+PASSWORD_CHANGE_REQUIRED = "Please choose a new password to continue. Your temporary password can only be used to set one."
+
 
 def get_current_user(
+    request: Request,
     db: DB,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> User:
@@ -32,6 +37,8 @@ def get_current_user(
     user = db.get(User, user_id)
     if user is None or not user.is_active:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Account not found or disabled")
+    if user.must_change_password and getattr(request.scope.get("route"), "path", None) not in TEMPORARY_PASSWORD_ROUTES:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, PASSWORD_CHANGE_REQUIRED)
     return user
 
 

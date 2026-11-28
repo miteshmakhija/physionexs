@@ -174,6 +174,7 @@ function Team({ clinicId }: { clinicId: string }) {
   const branches = useQuery({ queryKey: ['branches'], queryFn: () => api<Schemas['BranchOut'][]>('/clinic/branches', { clinicId }) })
   const [f, setF] = useState(EMPTY_MEMBER)
   const [editing, setEditing] = useState<Member | null>(null)
+  const [notice, setNotice] = useState<{ tone: 'info' | 'warning'; text: string } | null>(null)
   const isOwnerRow = editing?.role === 'owner'
 
   const startEdit = (m: Member) => {
@@ -190,6 +191,7 @@ function Team({ clinicId }: { clinicId: string }) {
   }
   const refresh = () => {
     reset()
+    setNotice(null)
     void qc.invalidateQueries({ queryKey: ['staff'] })
     void qc.invalidateQueries({ queryKey: ['attendance'] })
     void qc.invalidateQueries({ queryKey: ['payroll'] })
@@ -207,30 +209,47 @@ function Team({ clinicId }: { clinicId: string }) {
         })
       : api<Member>('/clinic/staff', {
           method: 'POST', clinicId,
-          json: { ...job, full_name: f.full_name, email: f.email, password: f.password, phone: f.phone || null, role: f.role, registration_no: f.registration_no || null, clinical_access: f.role === 'staff' && f.clinical === 'yes' },
+          json: { ...job, full_name: f.full_name, email: f.email, password: f.password || null, phone: f.phone || null, role: f.role, registration_no: f.registration_no || null, clinical_access: f.role === 'staff' && f.clinical === 'yes' },
         }),
-    onSuccess: refresh,
+    onSuccess: (m) => {
+      const added = !editing
+      refresh()
+      if (added && m.invite_pending) setNotice({ tone: 'info', text: `${m.full_name} already has a Physionexs account, so they’ve been sent an invite to accept.` })
+      else if (added && m.link_sent) setNotice({ tone: 'info', text: `We’ve emailed ${m.email} a link to set their password.` })
+      else if (added && m.link_sent === false) setNotice({ tone: 'warning', text: `${m.full_name} was added, but the email didn’t go out. Use “Send sign-in link” to try again.` })
+    },
+  })
+  const sendLink = useMutation({
+    mutationFn: (m: Member) => api<Member>(`/clinic/staff/${m.id}/send-link`, { method: 'POST', clinicId }),
+    onSuccess: (m) => setNotice({ tone: 'info', text: `Sign-in link sent to ${m.email}. Their current password keeps working until they use it.` }),
+    onError: (e) => setNotice({ tone: 'warning', text: (e as Error).message }),
   })
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
 
   return (
     <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
+      <div className="space-y-4">
+      {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
       <ul className="h-fit divide-y divide-line border-y border-line">
         {list.data?.map((m) => (
           <li key={m.id} className={cx('flex items-center gap-4 py-3 text-[14px]', editing?.id === m.id && 'bg-surface-2')}>
             <Avatar name={m.full_name} />
             <span className="min-w-0 flex-1">
-              <span className="block font-semibold">{m.full_name} <span className="eyebrow ml-1">{m.role === 'owner' ? 'Doctor-Admin' : m.role}{m.clinical_access ? ' · clinical access' : ''}{m.invite_pending ? ' · invited' : m.is_active ? '' : ' · inactive'}</span></span>
+              <span className="block font-semibold">{m.full_name} <span className="eyebrow ml-1">{m.role === 'owner' ? 'Doctor-Admin' : m.role}{m.clinical_access ? ' · clinical access' : ''}{m.invite_pending ? ' · invited' : m.is_active ? (m.has_password ? '' : ' · password not set yet') : ' · inactive'}</span></span>
               <span className="block text-[12.5px] text-muted">{[m.employee_code, m.job_title, m.department, m.branch_name ?? 'All branches', m.email, m.phone].filter(Boolean).join(' · ')}</span>
             </span>
             <span className="tabular-nums text-muted">{m.monthly_salary_paise ? `${rupees(m.monthly_salary_paise)}/mo` : ''}</span>
             {m.role !== 'staff' && (
               <Link to={m.role === 'owner' ? '/clinic/hours' : `/clinic/staff/${m.id}/profile`} className="eyebrow !text-ink underline">Profile &amp; hours</Link>
             )}
+            {m.can_send_link && (
+              <button type="button" onClick={() => sendLink.mutate(m)} disabled={sendLink.isPending} className="eyebrow !text-ink underline">Send sign-in link</button>
+            )}
             <button type="button" onClick={() => startEdit(m)} className="eyebrow !text-ink underline">Edit</button>
           </li>
         ))}
       </ul>
+      </div>
       <form className="h-fit space-y-3 border border-line p-5" onSubmit={(e) => { e.preventDefault(); save.mutate() }}>
         <h2 className="text-[16px] font-semibold">{editing ? `Edit ${editing.full_name}` : 'Add team member'}</h2>
         <p className="text-[12.5px] text-muted">
@@ -240,14 +259,15 @@ function Team({ clinicId }: { clinicId: string }) {
               : editing.invite_pending
                 ? 'Invited: they already have a Physionexs account and get access once they accept. Their sign-in details are theirs to manage.'
               : 'Changes apply straight away. A new password signs them out everywhere.'
-            : 'They sign in on the practice console (Staff tab) with this email and the temporary password. Share it with them; they can change it with “Forgot password”. If the email already has a Physionexs account, they get an invite to accept instead.'}
+            : 'We email them a link to set their own password, then they sign in on the practice console. If the email already has a Physionexs account, they get an invite to accept instead.'}
         </p>
         {!isOwnerRow && (
           <>
             <Field label="Full name"><Input value={f.full_name} onChange={set('full_name')} required minLength={2} /></Field>
             <Field label="Email"><Input type="email" value={f.email} onChange={set('email')} autoComplete="off" required /></Field>
-            <Field label={editing ? 'New temporary password' : 'Temporary password'} hint={editing ? 'Leave blank to keep their current password.' : 'At least 8 characters.'}>
-              <Input value={f.password} onChange={set('password')} autoComplete="new-password" minLength={8} required={!editing} />
+            <Field label={editing ? 'New temporary password (optional)' : 'Temporary password (optional)'}
+              hint={editing ? 'Leave blank to keep their current password. Better: use “Send sign-in link”.' : 'Leave blank to email them a link (recommended). Set one only if they can’t get email; they must change it at first sign-in.'}>
+              <Input value={f.password} onChange={set('password')} autoComplete="new-password" minLength={8} />
             </Field>
             <Field label="Mobile (optional)"><Input type="tel" value={f.phone} onChange={set('phone')} /></Field>
             <Field label="Access">

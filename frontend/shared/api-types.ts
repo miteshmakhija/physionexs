@@ -2508,12 +2508,34 @@ export interface paths {
         put?: never;
         /**
          * Add Staff
-         * @description Add a team member. They sign in on the practice console with this email and the temporary password.
+         * @description Add a team member. They're emailed a link to choose their password (or the owner sets a temporary one).
          *
          *     Someone who already has an account (they work at another clinic, or run their own) is invited instead: they get
          *     no access until they accept, the temporary password is ignored, and this clinic can never change their sign-in.
          */
         post: operations["add_staff_clinic_staff_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/clinic/staff/{member_id}/send-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Staff Link
+         * @description Email a team member a link to set their password: for a new starter, or when they've forgotten it.
+         *
+         *     Their current password keeps working until they use the link.
+         */
+        post: operations["send_staff_link_clinic_staff__member_id__send_link_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5736,7 +5758,7 @@ export interface components {
              */
             email: string;
             /** Password */
-            password: string;
+            password?: string | null;
             /** Phone */
             phone?: string | null;
             /**
@@ -5805,6 +5827,18 @@ export interface components {
              * @default false
              */
             invite_pending: boolean;
+            /**
+             * Has Password
+             * @default true
+             */
+            has_password: boolean;
+            /**
+             * Can Send Link
+             * @default false
+             */
+            can_send_link: boolean;
+            /** Link Sent */
+            link_sent?: boolean | null;
             /**
              * Clinical Access
              * @default false
@@ -11427,6 +11461,39 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_staff_link_clinic_staff__member_id__send_link_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Clinic-Id": string;
+            };
+            path: {
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

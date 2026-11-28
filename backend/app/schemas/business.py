@@ -259,7 +259,8 @@ class CheckoutIn(BaseModel):
 class StaffIn(BaseModel):
     full_name: Annotated[str, Field(min_length=2, max_length=120)]
     email: EmailStr  # they sign in with this email
-    password: Annotated[str, Field(min_length=8, max_length=128)]  # temporary; the owner shares it, they can reset it later
+    # Optional temporary password the owner shares. Left out (recommended), they're emailed a link to choose their own.
+    password: Annotated[str, Field(min_length=8, max_length=128)] | None = None
     phone: Phone | None = None
     role: Literal[MembershipRole.STAFF, MembershipRole.PHYSIO] = MembershipRole.STAFF
     job_title: Annotated[str, Field(max_length=80)] | None = None
@@ -303,6 +304,9 @@ class StaffOut(BaseModel):
     joined_on: date | None
     is_active: bool
     invite_pending: bool = False  # waiting for them to accept (they already had an account)
+    has_password: bool = True  # false until they use their sign-in link (or sign in with Google)
+    can_send_link: bool = False  # a staff account this clinic manages: the owner may email it a sign-in link
+    link_sent: bool | None = None  # on add: whether the sign-in link email went out
     clinical_access: bool = False
     today: AttendanceStatus | None
     check_in: time | None

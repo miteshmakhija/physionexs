@@ -417,6 +417,36 @@ def _send_reset_email(user: User, to: str, code: str) -> None:
     mailer.send_email(to, "Reset your Physionexs password", text, body)
 
 
+WELCOME_LINK_TTL = timedelta(days=7)
+STAFF_LINK_TTL = timedelta(hours=24)
+
+
+def send_sign_in_link(user: User, clinic_name: str, inviter_name: str) -> None:
+    """Email a clinic team member a link to choose their own password (the owner never knows it).
+
+    It works once, like a reset link. Raises mailer.EmailError if the email can't be sent.
+    """
+    new = user.password_hash is None
+    ttl = WELCOME_LINK_TTL if new else STAFF_LINK_TTL
+    token = create_purpose_token("password_reset", {"uid": str(user.id), "pw": _password_fingerprint(user)}, minutes=int(ttl.total_seconds() // 60))
+    link = f"{settings.web_url.rstrip('/')}/reset-password?token={token}&welcome=1"
+    first = user.full_name.split()[0]
+    expires = "7 days" if new else "24 hours"
+    intro = f"{inviter_name} has added you to the team at {clinic_name} on Physionexs." if new else f"{inviter_name} at {clinic_name} sent you a link to set your Physionexs password."
+    text = (
+        f"Hi {first},\n\n{intro}\n\n"
+        f"Choose your password here:\n{link}\n\n"
+        f"Then sign in to the practice console with {user.email}. The link works once and expires in {expires}."
+    )
+    body = f"""<div style="font-family:Arial,sans-serif;font-size:15px;color:#141414;max-width:480px">
+<p>Hi {html.escape(first)},</p>
+<p>{html.escape(intro)}</p>
+<p><a href="{html.escape(link)}" style="display:inline-block;background:#141414;color:#ffffff;padding:12px 22px;text-decoration:none;font-weight:bold;letter-spacing:1px">SET YOUR PASSWORD</a></p>
+<p style="color:#555">Then sign in to the practice console with {html.escape(user.email or '')}. The link works once and expires in {expires}.</p>
+</div>"""
+    mailer.send_email(user.email, f"Set your Physionexs password for {clinic_name}", text, body)
+
+
 @router.post("/password/reset-link", status_code=status.HTTP_204_NO_CONTENT)
 def reset_password_with_link(body: ResetLinkIn, db: DB, request: Request) -> Response:
     """Set a new password from the emailed link."""

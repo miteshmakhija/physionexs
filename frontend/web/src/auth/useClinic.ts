@@ -1,9 +1,34 @@
 import { useAuth } from '@/auth/AuthProvider'
+import type { Me } from '@/lib/api'
 
-/** The clinic the signed-in physio/staff member works at (first membership for now). */
+const KEY = 'pnx_clinic_id'
+
+/** The clinic this person last chose, if they still work there; otherwise their first (own clinic first). */
+export function currentMembership(me: Me | null) {
+  const all = me?.memberships ?? []
+  let chosen: string | null = null
+  try {
+    chosen = localStorage.getItem(KEY)
+  } catch {
+    // storage blocked: use the first clinic
+  }
+  return all.find((m) => m.clinic_id === chosen) ?? all[0] ?? null
+}
+
+/** Open the console at another clinic. Reloads, so nothing cached from the previous clinic is shown. */
+export function switchClinic(clinicId: string) {
+  try {
+    localStorage.setItem(KEY, clinicId)
+  } catch {
+    // storage blocked: the switch lasts only until the reload
+  }
+  window.location.assign('/clinic')
+}
+
+/** The clinic the signed-in physio/staff member is working in right now. */
 export function useClinic() {
   const { me } = useAuth()
-  const membership = me?.memberships[0] ?? null
+  const membership = currentMembership(me)
   return {
     clinicId: membership?.clinic_id ?? '',
     clinicName: membership?.clinic_name ?? '',

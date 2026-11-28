@@ -8754,7 +8754,7 @@
           "staff"
         ],
         "summary": "Add Staff",
-        "description": "Add a team member. They sign in on the practice console with this email and the temporary password.\n\nSomeone who already has an account (they work at another clinic, or run their own) is invited instead: they get\nno access until they accept, the temporary password is ignored, and this clinic can never change their sign-in.",
+        "description": "Add a team member. They're emailed a link to choose their password (or the owner sets a temporary one).\n\nSomeone who already has an account (they work at another clinic, or run their own) is invited instead: they get\nno access until they accept, the temporary password is ignored, and this clinic can never change their sign-in.",
         "operationId": "add_staff_clinic_staff_post",
         "security": [
           {
@@ -8785,6 +8785,65 @@
         },
         "responses": {
           "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/clinic/staff/{member_id}/send-link": {
+      "post": {
+        "tags": [
+          "staff"
+        ],
+        "summary": "Send Staff Link",
+        "description": "Email a team member a link to set their password: for a new starter, or when they've forgotten it.\n\nTheir current password keeps working until they use the link.",
+        "operationId": "send_staff_link_clinic_staff__member_id__send_link_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "member_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Member Id"
+            }
+          },
+          {
+            "name": "X-Clinic-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "X-Clinic-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
@@ -18747,9 +18806,16 @@
             "title": "Email"
           },
           "password": {
-            "type": "string",
-            "maxLength": 128,
-            "minLength": 8,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 8
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Password"
           },
           "phone": {
@@ -18866,8 +18932,7 @@
         "type": "object",
         "required": [
           "full_name",
-          "email",
-          "password"
+          "email"
         ],
         "title": "StaffIn"
       },
@@ -18999,6 +19064,27 @@
             "type": "boolean",
             "title": "Invite Pending",
             "default": false
+          },
+          "has_password": {
+            "type": "boolean",
+            "title": "Has Password",
+            "default": true
+          },
+          "can_send_link": {
+            "type": "boolean",
+            "title": "Can Send Link",
+            "default": false
+          },
+          "link_sent": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Sent"
           },
           "clinical_access": {
             "type": "boolean",
