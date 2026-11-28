@@ -146,6 +146,7 @@ def verify_otp(body: OtpVerifyIn, db: DB, request: Request, response: Response) 
 
 @router.post("/register/patient", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
 def register_patient(body: PatientRegisterIn, db: DB, request: Request, response: Response) -> TokenOut:
+    _limit_signups(db, request)
     _ensure_unique(db, phone=body.phone, email=body.email, signing_up_as=UserRole.PATIENT)
     user = _create_patient_user(db, full_name=body.full_name, phone=body.phone, email=body.email, password=body.password)
     audit.record(db, action="register", entity="user", entity_id=user.id, actor_user_id=user.id, summary="Patient signed up", request=request)
@@ -158,6 +159,7 @@ def register_physio(body: PhysioRegisterIn, db: DB, request: Request, response: 
 
     The public profile stays hidden until a Super Admin verifies the council registration.
     """
+    _limit_signups(db, request)
     email = body.email.lower()
     _ensure_unique(db, phone=body.phone, email=email, signing_up_as=UserRole.PHYSIO)
     user = User(
@@ -210,12 +212,13 @@ def register_physio(body: PhysioRegisterIn, db: DB, request: Request, response: 
 def login(body: LoginIn, db: DB, request: Request, response: Response) -> TokenOut:
     if "@" not in body.identifier:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, PHONE_SIGN_IN_OFF)
+    if _ip_count(db, request, ("login_failed",), LOCKOUT) >= FAILED_LOGINS_PER_IP:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, IP_LOCKED_MESSAGE)
     user = _find_by_identifier(db, body.identifier)
     if user is not None and _recent_failures(db, user) >= MAX_FAILED_LOGINS:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, LOCKED_MESSAGE)
     if user is None or not verify_password(body.password, user.password_hash):
-        if user is not None:
-            _failed_login(db, user, request)
+        _failed_login(db, user, request)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email or password")
     if not user.is_active:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Account disabled")
@@ -380,6 +383,8 @@ def reset_password(body: ResetPasswordIn, db: DB, request: Request) -> Response:
     otp.consumed_at = now
     user.password_hash = hash_password(body.new_password)
     user.must_change_password = False
+    if "@" in destination:
+        user.email_verified = True  # the code was emailed to them
     for token in db.scalars(select(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))):
         token.revoked_at = now  # sign out every existing session
     audit.record(db, action="password_reset", entity="user", entity_id=user.id, actor_user_id=user.id, request=request)
@@ -425,6 +430,7 @@ def reset_password_with_link(body: ResetLinkIn, db: DB, request: Request) -> Res
     now = datetime.now(UTC)
     user.password_hash = hash_password(body.new_password)
     user.must_change_password = False
+    user.email_verified = True  # the link was emailed to them
     for token in db.scalars(select(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))):
         token.revoked_at = now  # sign out every existing session
     for otp in db.scalars(select(OtpRequest).where(OtpRequest.purpose == OtpPurpose.PASSWORD_RESET, OtpRequest.consumed_at.is_(None),
@@ -453,6 +459,7 @@ def google_sign_in(body: GoogleIn, db: DB, request: Request, response: Response)
         user = _create_patient_user(db, full_name=who.name, email=who.email)
         user.google_sub = who.sub
         user.avatar_url = who.picture
+        user.email_verified = True
         audit.record(db, action="register", entity="user", entity_id=user.id, actor_user_id=user.id, summary="Patient signed up with Google", request=request)
     else:
         if user.role == UserRole.SUPER_ADMIN:
@@ -465,6 +472,8 @@ def google_sign_in(body: GoogleIn, db: DB, request: Request, response: Response)
             raise HTTPException(status.HTTP_409_CONFLICT, PATIENT_ON_CLINIC_PAGE)
         if user.google_sub is None:
             user.google_sub = who.sub  # link on first Google sign-in (Google has verified the email)
+        if not user.email_verified:
+            _claim_unverified_account(db, user, request)
         if user.totp_enabled:
             db.commit()
             token = create_purpose_token("totp_pending", {"uid": str(user.id)}, minutes=5)
@@ -492,6 +501,57 @@ def google_totp(body: GoogleTotpIn, db: DB, request: Request, response: Response
 MAX_FAILED_LOGINS = 5
 LOCKOUT = timedelta(minutes=15)
 LOCKED_MESSAGE = "Too many incorrect attempts. Wait 15 minutes, or reset your password with “Forgot password?”."
+# Per IP, on top of the per-account lockout. Generous because a clinic or office shares one IP across many people.
+FAILED_LOGINS_PER_IP = 30  # per LOCKOUT window
+IP_LOCKED_MESSAGE = "Too many sign-in attempts from your network. Please wait 15 minutes and try again."
+SIGNUPS_PER_IP = 10
+SIGNUP_WINDOW = timedelta(hours=1)
+SIGNUP_LIMIT_MESSAGE = "Too many new accounts from your network. Please try again in an hour."
+
+
+def _ip_count(db: DB, request: Request, actions: tuple[str, ...], window: timedelta) -> int:
+    ip = audit.client_ip(request)
+    if not ip:
+        return 0
+    since = datetime.now(UTC) - window
+    return db.scalar(select(func.count()).select_from(AuditLog).where(AuditLog.ip == ip, AuditLog.action.in_(actions), AuditLog.created_at >= since)) or 0
+
+
+def _limit_signups(db: DB, request: Request) -> None:
+    if _ip_count(db, request, ("register",), SIGNUP_WINDOW) >= SIGNUPS_PER_IP:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, SIGNUP_LIMIT_MESSAGE)
+
+
+def _claim_unverified_account(db: DB, user: User, request: Request) -> None:
+    """Google has just proven this person owns the email, but nobody proved it when the account was created.
+
+    Whoever created it may not be them and could still hold the password (or an authenticator), so those are removed
+    and every existing session ends. The owner keeps Google, and can set a password again with "Forgot password?".
+    """
+    now = datetime.now(UTC)
+    had_password = user.password_hash is not None
+    user.password_hash = None
+    user.must_change_password = False
+    user.totp_enabled = False
+    user.totp_secret = None
+    user.email_verified = True
+    for token in db.scalars(select(RefreshToken).where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))):
+        token.revoked_at = now
+    audit.record(db, action="email_verified", entity="user", entity_id=user.id, actor_user_id=user.id,
+                 summary="via Google; password removed" if had_password else "via Google", request=request)
+    if had_password and user.email:
+        first = user.full_name.split()[0]
+        text = (
+            f"Hi {first},\n\n"
+            "You just signed in to Physionexs with Google. To keep your account safe, we've removed the password that was set "
+            "on it before your email was confirmed, and signed out any other devices.\n\n"
+            "Keep using \"Continue with Google\". If you'd also like to sign in with your email and a password, choose "
+            "\"Forgot password?\" on the sign-in page to set a new one."
+        )
+        try:
+            mailer.send_email(user.email, "Your Physionexs sign-in has changed", text)
+        except Exception:  # noqa: BLE001  (the sign-in itself must not fail over a notice)
+            pass
 
 
 def _recent_failures(db: DB, user: User) -> int:
@@ -503,9 +563,12 @@ def _recent_failures(db: DB, user: User) -> int:
         AuditLog.entity == "user", AuditLog.entity_id == str(user.id), AuditLog.action == "login_failed", AuditLog.created_at >= (last_ok or since))) or 0
 
 
-def _failed_login(db: DB, user: User, request: Request) -> None:
-    """Saved straight away: the error response that follows would otherwise roll it back."""
-    audit.record(db, action="login_failed", entity="user", entity_id=user.id, actor_user_id=user.id, request=request)
+def _failed_login(db: DB, user: User | None, request: Request) -> None:
+    """Saved straight away: the error response that follows would otherwise roll it back.
+
+    Unknown emails are recorded too (with no user), so guessing across many emails still counts against the IP.
+    """
+    audit.record(db, action="login_failed", entity="user", entity_id=user.id if user else None, actor_user_id=user.id if user else None, request=request)
     db.commit()
 
 

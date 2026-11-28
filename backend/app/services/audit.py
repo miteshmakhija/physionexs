@@ -28,12 +28,13 @@ def record(
             entity_id=str(entity_id) if entity_id else None,
             summary=summary,
             changes=changes or {},
-            ip=_client_ip(request) if request else None,
+            ip=client_ip(request) if request else None,
         )
     )
 
 
-def _client_ip(request: Request) -> str | None:
+def client_ip(request: Request) -> str | None:
+    """The visitor's IP. Vercel overwrites x-forwarded-for with the real client address, so it can't be spoofed."""
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
         return forwarded.split(",")[0].strip()[:45]

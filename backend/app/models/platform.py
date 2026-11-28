@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -12,6 +12,8 @@ class AuditLog(UUIDPk, Base):
     """Append-only record of every create/update/delete and sensitive action."""
 
     __tablename__ = "audit_logs"
+    # Per-IP limits on sign-up and failed sign-ins (routers/auth.py) count recent rows by IP.
+    __table_args__ = (Index("ix_audit_logs_ip_created_at", "ip", "created_at"),)
 
     actor_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), index=True)
     clinic_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), index=True)

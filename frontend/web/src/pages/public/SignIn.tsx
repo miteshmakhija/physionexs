@@ -7,18 +7,17 @@ import { Alert, Button, Card, cx, Field, Input, Logo, PasswordInput } from '@/co
 import { api, ApiError, type Me, type Schemas } from '@/lib/api'
 import { authConfig, startGoogle, type Intent } from '@/lib/google'
 
-/** Patients and physiotherapists get separate sign-in pages; the role comes from ?as= or where they were going. */
+/** Patients and physiotherapists get separate sign-in pages; the role comes from ?as= or where they were going.
+ *  Plain /signin opens the patient form (most visitors), with a link across to the practice console. */
 export default function SignIn() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const next = params.get('next')
   const as = params.get('as')
-  const audience: Intent | null =
-    as === 'physio' || as === 'patient' ? as : next?.startsWith('/clinic') || next?.startsWith('/admin') ? 'physio' : next?.startsWith('/app') ? 'patient' : null
+  const audience: Intent = as === 'physio' || as === 'patient' ? as : next?.startsWith('/clinic') || next?.startsWith('/admin') ? 'physio' : 'patient'
 
   const done = (me: Me) => navigate(next && next.startsWith('/') && !next.startsWith('//') ? next : homePathFor(me), { replace: true })
 
-  if (!audience) return <Chooser />
   return (
     <Shell>
       {audience === 'patient' ? <PatientAuth onDone={done} next={next} initialMode={params.get('mode') === 'register' ? 'register' : null} /> : <PhysioAuth onDone={done} next={next} initialMode={params.get('mode') === 'register' ? 'register' : 'signin'} />}
@@ -36,26 +35,6 @@ function Shell({ children, footer }: { children: ReactNode; footer?: ReactNode }
         <p className="mt-5 text-center"><Link to="/" className="eyebrow hover:!text-ink">← physionexs.com</Link></p>
       </div>
     </div>
-  )
-}
-
-function Chooser() {
-  return (
-    <Shell>
-      <h1 className="text-[24px] font-bold tracking-[-0.02em]">Sign in to Physionexs</h1>
-      <p className="mt-1 text-[13.5px] text-muted">Choose how you use Physionexs.</p>
-      <div className="mt-6 grid gap-3">
-        {[
-          { to: '/signin?as=patient', title: "I'm a patient", body: 'Book physios, follow your plan, track progress.' },
-          { to: '/signin?as=physio', title: "I'm a physiotherapist or clinic staff", body: 'Run your clinic from the practice console.' },
-        ].map((o) => (
-          <Link key={o.to} to={o.to} className="border border-line p-4 transition hover:border-ink">
-            <span className="block text-[15px] font-semibold">{o.title} →</span>
-            <span className="block text-[13px] text-muted">{o.body}</span>
-          </Link>
-        ))}
-      </div>
-    </Shell>
   )
 }
 
@@ -145,12 +124,16 @@ function PatientAuth({ onDone, next, initialMode }: { onDone: (me: Me) => void; 
   const fromInvite = !!next?.startsWith('/join')
   // Most people arriving from Book or an invite are new: open on sign-up (they can switch to sign in).
   const [emailMode, setEmailMode] = useState<'signin' | 'register' | 'forgot'>(initialMode ?? (fromBooking || fromInvite ? 'register' : 'signin'))
-  if (emailMode === 'forgot') return <ForgotPassword onBack={() => setEmailMode('signin')} />
+  // The email carries across sign in ⇄ forgot password, so nobody types it twice.
+  const [email, setEmail] = useState('')
+  if (emailMode === 'forgot') {
+    return <ForgotPassword initialEmail={email} onBack={(e) => { setEmail(e); setEmailMode('signin') }} />
+  }
   const register = emailMode === 'register'
   const who = booking.data?.full_name
   const title = fromBooking
     ? register ? (who ? `Create a free account to book with ${who}` : 'Create a free account to book') : (who ? `Sign in to book with ${who}` : 'Sign in to book')
-    : register ? 'Create your account' : 'Welcome back'
+    : register ? 'Create your account' : 'Sign in to Physionexs'
   const sub = fromBooking
     ? 'It takes a minute. You’ll come straight back to pick a time.'
     : fromInvite
@@ -164,28 +147,76 @@ function PatientAuth({ onDone, next, initialMode }: { onDone: (me: Me) => void; 
       <Heading title={title} sub={sub} />
       <GoogleButton intent="patient" next={next} />
       <Divider />
-      <PatientEmail mode={emailMode} setMode={setEmailMode} onDone={onDone} />
+      <PatientEmail mode={emailMode} setMode={setEmailMode} onDone={onDone} email={email} setEmail={setEmail} />
+      <p className="border-t border-line pt-4 text-center text-[12.5px] text-muted">
+        Physiotherapist or clinic staff? <Link to="/signin?as=physio" className="font-semibold text-ink underline">Practice console →</Link>
+      </p>
     </div>
   )
 }
 
-function PatientEmail({ mode, setMode, onDone }: { mode: 'signin' | 'register' | 'forgot'; setMode: (m: 'signin' | 'register' | 'forgot') => void; onDone: (me: Me) => void }) {
+/** 10-digit Indian mobile, or empty. */
+const MOBILE = /^[6-9]\d{9}$/
+
+function PatientEmail({ mode, setMode, onDone, email, setEmail }: {
+  mode: 'signin' | 'register' | 'forgot'
+  setMode: (m: 'signin' | 'register' | 'forgot') => void
+  onDone: (me: Me) => void
+  email: string
+  setEmail: (email: string) => void
+}) {
   const { login, registerPatient } = useAuth()
-  const [f, setF] = useState({ full_name: '', email: '', phone: '', password: '' })
+  const [f, setF] = useState({ full_name: '', phone: '', password: '' })
+  // Errors with a next step: the email already has an account, or belongs to a clinic login.
+  const [notice, setNotice] = useState<'exists' | 'clinic' | null>(null)
   const { busy, error, run } = useRun()
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value })
+  const switchTo = (m: 'signin' | 'register') => { setNotice(null); setMode(m) }
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    void run(async () =>
-      onDone(mode === 'register' ? await registerPatient({ full_name: f.full_name, email: f.email, phone: f.phone || null, password: f.password }) : await login(f.email, f.password, 'patient')),
+    setNotice(null)
+    void run(
+      async () =>
+        onDone(mode === 'register'
+          ? await registerPatient({ full_name: f.full_name, email, phone: f.phone ? `+91${f.phone}` : null, password: f.password })
+          : await login(email, f.password, 'patient')),
+      (err) => {
+        const kind = mode === 'register' && err.status === 409 && /sign in instead/i.test(err.message) ? 'exists'
+          : err.status === 403 && /practice console/i.test(err.message) ? 'clinic' : null
+        setNotice(kind)
+        return kind !== null
+      },
     )
   }
   return (
     <form onSubmit={submit} className="space-y-4">
       {error && <Alert>{error}</Alert>}
+      {notice === 'exists' && (
+        <Alert tone="info">
+          <p>An account with {email} already exists.</p>
+          <Button type="button" variant="secondary" className="mt-3 w-full" onClick={() => switchTo('signin')}>Sign in instead</Button>
+        </Alert>
+      )}
+      {notice === 'clinic' && (
+        <Alert tone="info">
+          <p>{email} is a clinic account. Sign in on the practice console instead.</p>
+          <Link to="/signin?as=physio" className="mt-2 inline-block font-semibold text-ink underline">Go to the practice console →</Link>
+        </Alert>
+      )}
       {mode === 'register' && <Field label="Full name"><Input value={f.full_name} onChange={set('full_name')} autoComplete="name" required minLength={2} /></Field>}
-      <Field label="Email"><Input type="email" value={f.email} onChange={set('email')} autoComplete="email" required /></Field>
-      {mode === 'register' && <Field label="Mobile number (optional)" hint="For appointment reminders. You sign in with your email."><Input type="tel" value={f.phone} onChange={set('phone')} autoComplete="tel" /></Field>}
+      <Field label="Email"><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required /></Field>
+      {mode === 'register' && (
+        <Field label="Mobile number (optional)" hint="For appointment reminders. You sign in with your email.">
+          <div className="relative">
+            <span aria-hidden className="pointer-events-none absolute inset-y-0 left-3.5 flex items-center text-[14px] text-muted">+91</span>
+            <Input
+              type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="98123 45678" className="pl-12"
+              value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value.replace(/\D/g, '').replace(/^(91|0)(?=\d{10}$)/, '').slice(0, 10) })}
+              pattern={MOBILE.source} title="Enter a 10-digit Indian mobile number" aria-label="Mobile number (optional), without +91"
+            />
+          </div>
+        </Field>
+      )}
       <Field label="Password" hint={mode === 'register' ? 'At least 8 characters.' : undefined}>
         <PasswordInput value={f.password} onChange={set('password')} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} minLength={mode === 'register' ? 8 : 1} required />
       </Field>
@@ -195,13 +226,21 @@ function PatientEmail({ mode, setMode, onDone }: { mode: 'signin' | 'register' |
         </div>
       )}
       <Button type="submit" loading={busy} className="w-full">{mode === 'register' ? 'Create account' : 'Sign in'}</Button>
-      {mode === 'register' && <Agree />}
-      <p className="text-center text-[13px] text-muted">
-        {mode === 'register' ? 'Already have an account? ' : 'New to Physionexs? '}
-        <button type="button" onClick={() => setMode(mode === 'register' ? 'signin' : 'register')} className="font-semibold text-ink underline">
-          {mode === 'register' ? 'Sign in' : 'Create an account'}
-        </button>
-      </p>
+      {mode === 'register' ? (
+        <>
+          <Agree />
+          <p className="text-center text-[13px] text-muted">
+            Already have an account?{' '}
+            <button type="button" onClick={() => switchTo('signin')} className="font-semibold text-ink underline">Sign in</button>
+          </p>
+        </>
+      ) : (
+        <div className="rounded-md border border-line p-4 text-center">
+          <p className="text-[13.5px] font-semibold">New to Physionexs?</p>
+          <p className="mt-0.5 text-[12.5px] text-muted">Book physios and follow your recovery plan. It’s free.</p>
+          <Button type="button" variant="secondary" className="mt-3 w-full" onClick={() => switchTo('register')}>Create a free account</Button>
+        </div>
+      )}
     </form>
   )
 }
@@ -217,10 +256,10 @@ function Agree() {
 
 // ── Forgot password (shared) ────────────────────────────────────────────────
 
-function ForgotPassword({ onBack }: { onBack: () => void }) {
+function ForgotPassword({ initialEmail = '', onBack }: { initialEmail?: string; onBack: (email: string) => void }) {
   // 'sent': the email has a link (the main way) and a 6-digit code (for the app, or if the link won't open).
   const [step, setStep] = useState<'ask' | 'sent' | 'code' | 'done'>('ask')
-  const [identifier, setIdentifier] = useState('')
+  const [identifier, setIdentifier] = useState(initialEmail)
   const [code, setCode] = useState('')
   const [password, setPassword] = useState('')
   const { busy, error, run } = useRun()
@@ -267,8 +306,14 @@ function ForgotPassword({ onBack }: { onBack: () => void }) {
           <button type="button" onClick={() => setStep('ask')} className="w-full text-[13px] font-semibold text-muted hover:text-ink">Send a new email</button>
         </form>
       )}
-      {step === 'done' && <Alert tone="info">Password updated. Sign in with your new password.</Alert>}
-      <button type="button" onClick={onBack} className="text-[13px] font-semibold text-ink underline">← Back to sign in</button>
+      {step === 'done' ? (
+        <>
+          <Alert tone="info">Password updated. Sign in with your new password.</Alert>
+          <Button type="button" className="w-full" onClick={() => onBack(identifier)}>Sign in</Button>
+        </>
+      ) : (
+        <button type="button" onClick={() => onBack(identifier)} className="text-[13px] font-semibold text-ink underline">← Back to sign in</button>
+      )}
     </div>
   )
 }
@@ -277,7 +322,8 @@ function ForgotPassword({ onBack }: { onBack: () => void }) {
 
 function PhysioAuth({ onDone, next, initialMode }: { onDone: (me: Me) => void; next: string | null; initialMode: 'signin' | 'register' }) {
   const [mode, setMode] = useState<'signin' | 'register' | 'forgot'>(initialMode)
-  if (mode === 'forgot') return <ForgotPassword onBack={() => setMode('signin')} />
+  const [email, setEmail] = useState('')
+  if (mode === 'forgot') return <ForgotPassword initialEmail={email} onBack={(e) => { setEmail(e); setMode('signin') }} />
   if (mode === 'register') return <PhysioRegister onDone={onDone} onSignIn={() => setMode('signin')} />
   // One form for the whole clinic team: the account decides what they see (owner, physiotherapist or staff).
   return (
@@ -285,7 +331,7 @@ function PhysioAuth({ onDone, next, initialMode }: { onDone: (me: Me) => void; n
       <Heading title="Practice console" sub="Sign in to run your clinic." />
       <GoogleButton intent="physio" next={next} label="Sign in with Google" />
       <Divider />
-      <PasswordSignIn onDone={onDone} onForgot={() => setMode('forgot')} />
+      <PasswordSignIn onDone={onDone} onForgot={() => setMode('forgot')} identifier={email} setIdentifier={setEmail} />
       <p className="text-center text-[13px] text-muted">
         New clinic? <button type="button" onClick={() => setMode('register')} className="font-semibold text-ink underline">Register your clinic</button>
       </p>
@@ -299,9 +345,13 @@ function PhysioAuth({ onDone, next, initialMode }: { onDone: (me: Me) => void; n
 }
 
 /** Practice-console password sign-in by email (+ authenticator code when 2FA is on). Patient accounts are refused. */
-function PasswordSignIn({ onDone, onForgot }: { onDone: (me: Me) => void; onForgot: () => void }) {
+function PasswordSignIn({ onDone, onForgot, identifier, setIdentifier }: {
+  onDone: (me: Me) => void
+  onForgot: () => void
+  identifier: string
+  setIdentifier: (email: string) => void
+}) {
   const { login } = useAuth()
-  const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [totp, setTotp] = useState('')
   const [needsTotp, setNeedsTotp] = useState(false)
