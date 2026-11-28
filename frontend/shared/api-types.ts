@@ -344,6 +344,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/clinic-invites/{member_id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Accept Clinic Invite */
+        post: operations["accept_clinic_invite_auth_clinic_invites__member_id__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/clinic-invites/{member_id}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decline Clinic Invite */
+        post: operations["decline_clinic_invite_auth_clinic_invites__member_id__decline_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/patient-invite": {
         parameters: {
             query?: never;
@@ -2475,6 +2509,9 @@ export interface paths {
         /**
          * Add Staff
          * @description Add a team member. They sign in on the practice console with this email and the temporary password.
+         *
+         *     Someone who already has an account (they work at another clinic, or run their own) is invited instead: they get
+         *     no access until they accept, the temporary password is ignored, and this clinic can never change their sign-in.
          */
         post: operations["add_staff_clinic_staff_post"];
         delete?: never;
@@ -3595,6 +3632,20 @@ export interface components {
             hours?: string | null;
         };
         /**
+         * ClinicInviteOut
+         * @description A clinic that added this person to its team; they get access once they accept.
+         */
+        ClinicInviteOut: {
+            /**
+             * Member Id
+             * Format: uuid
+             */
+            member_id: string;
+            /** Clinic Name */
+            clinic_name: string;
+            role: components["schemas"]["MembershipRole"];
+        };
+        /**
          * ClinicPatientStatus
          * @enum {string}
          */
@@ -4400,6 +4451,11 @@ export interface components {
              * @default []
              */
             memberships: components["schemas"]["MembershipOut"][];
+            /**
+             * Clinic Invites
+             * @default []
+             */
+            clinic_invites: components["schemas"]["ClinicInviteOut"][];
         };
         /** MeasurementIn */
         MeasurementIn: {
@@ -5745,6 +5801,11 @@ export interface components {
             /** Is Active */
             is_active: boolean;
             /**
+             * Invite Pending
+             * @default false
+             */
+            invite_pending: boolean;
+            /**
              * Clinical Access
              * @default false
              */
@@ -6884,6 +6945,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TokenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    accept_clinic_invite_auth_clinic_invites__member_id__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decline_clinic_invite_auth_clinic_invites__member_id__decline_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeOut"];
                 };
             };
             /** @description Validation Error */

@@ -489,7 +489,15 @@ def google_totp(body: GoogleTotpIn, db: DB, request: Request, response: Response
     except jwt.PyJWTError:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Sign-in expired — continue with Google again")
     user = db.get(User, uuid.UUID(claims["uid"]))
-    if user is None or not user.is_active or not verify_totp(user.totp_secret, body.code):
+    if user is None or not user.is_active:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect authentication code")
+    # Same limits as the password form, so the 5-minute pending token can't be used to guess codes.
+    if _ip_count(db, request, ("login_failed",), LOCKOUT) >= FAILED_LOGINS_PER_IP:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, IP_LOCKED_MESSAGE)
+    if _recent_failures(db, user) >= MAX_FAILED_LOGINS:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, TOTP_LOCKED_MESSAGE)
+    if not verify_totp(user.totp_secret, body.code):
+        _failed_login(db, user, request)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect authentication code")
     audit.record(db, action="login", entity="user", entity_id=user.id, actor_user_id=user.id, summary="Google sign-in + 2FA", request=request)
     return issue_tokens(db, user, request, response)
@@ -501,6 +509,7 @@ def google_totp(body: GoogleTotpIn, db: DB, request: Request, response: Response
 MAX_FAILED_LOGINS = 5
 LOCKOUT = timedelta(minutes=15)
 LOCKED_MESSAGE = "Too many incorrect attempts. Wait 15 minutes, or reset your password with “Forgot password?”."
+TOTP_LOCKED_MESSAGE = "Too many incorrect codes. Please wait 15 minutes and sign in again."
 # Per IP, on top of the per-account lockout. Generous because a clinic or office shares one IP across many people.
 FAILED_LOGINS_PER_IP = 30  # per LOCKOUT window
 IP_LOCKED_MESSAGE = "Too many sign-in attempts from your network. Please wait 15 minutes and try again."
@@ -615,6 +624,35 @@ def _create_patient_user(
     # never by a mobile number typed here, which nobody has verified.
     db.add(Patient(user_id=user.id, full_name=full_name, phone=phone, email=user.email))
     return user
+
+
+# ── Team invites: a clinic added someone who already had an account ─────────
+
+
+def _my_invite(db: DB, user: User, member_id: uuid.UUID) -> ClinicMember:
+    m = db.get(ClinicMember, member_id)
+    if m is None or m.user_id != user.id or not m.invite_pending:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Invite not found")
+    return m
+
+
+@router.post("/clinic-invites/{member_id}/accept", response_model=MeOut)
+def accept_clinic_invite(member_id: uuid.UUID, user: CurrentUser, db: DB, request: Request) -> MeOut:
+    m = _my_invite(db, user, member_id)
+    m.invite_pending = False
+    m.is_active = True
+    audit.record(db, action="accept_invite", entity="clinic_member", entity_id=m.id, actor_user_id=user.id, clinic_id=m.clinic_id, request=request)
+    db.commit()
+    return build_me(db, user)
+
+
+@router.post("/clinic-invites/{member_id}/decline", response_model=MeOut)
+def decline_clinic_invite(member_id: uuid.UUID, user: CurrentUser, db: DB, request: Request) -> MeOut:
+    m = _my_invite(db, user, member_id)
+    audit.record(db, action="decline_invite", entity="clinic_member", entity_id=m.id, actor_user_id=user.id, clinic_id=m.clinic_id, request=request)
+    db.delete(m)
+    db.commit()
+    return build_me(db, user)
 
 
 # ── Clinic invites: link a walk-in record to the patient's account ──────────

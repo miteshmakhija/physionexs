@@ -1,9 +1,32 @@
 import { useAuth } from '@/auth/AuthProvider'
 import { ConsoleLayout, type NavSection } from '@/components/ConsoleLayout'
+import { useMutation } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
 import { MustChangePassword } from '@/components/ChangePassword'
-import { Alert } from '@/components/ui'
+import { Alert, Button } from '@/components/ui'
+import { api, refreshSession } from '@/lib/api'
+
+const ROLE_LABEL = { owner: 'Owner', physio: 'Physiotherapist', staff: 'Staff' } as const
+
+/** A clinic added someone who already had an account: they get no access there until they accept. */
+function ClinicInvite({ member_id, clinic_name, role }: { member_id: string; clinic_name: string; role: keyof typeof ROLE_LABEL }) {
+  const answer = useMutation({
+    mutationFn: (action: 'accept' | 'decline') => api(`/auth/clinic-invites/${member_id}/${action}`, { method: 'POST' }),
+    onSuccess: () => void refreshSession(),
+  })
+  return (
+    <div className="mb-6 flex flex-wrap items-center gap-3 border border-line p-4 text-[14px]">
+      <span className="min-w-0 flex-1">
+        <span className="font-semibold">{clinic_name}</span> added you to their team as {ROLE_LABEL[role].toLowerCase()}.
+        <span className="block text-[12.5px] text-muted">They get no access to your account, and can't change your sign-in details. Decline if you don't know them.</span>
+        {answer.error && <span className="block text-[12.5px] text-danger">{(answer.error as Error).message}</span>}
+      </span>
+      <Button variant="secondary" onClick={() => answer.mutate('decline')} disabled={answer.isPending}>Decline</Button>
+      <Button onClick={() => answer.mutate('accept')} loading={answer.isPending && answer.variables === 'accept'}>Accept</Button>
+    </div>
+  )
+}
 
 export default function ClinicShell() {
   const { me } = useAuth()
@@ -58,12 +81,13 @@ export default function ClinicShell() {
     ) : null
 
   if (me?.must_change_password) return <MustChangePassword />
+  const invites = me?.clinic_invites ?? []
   return (
     <ConsoleLayout
       badge="PRACTICE CONSOLE"
       sections={sections}
       subtitle={membership ? `${membership.clinic_name} · ${isOwner ? 'Doctor-Admin' : membership.role === 'physio' ? 'Physiotherapist' : 'Staff'}` : undefined}
-      banner={banner}
+      banner={invites.length ? <>{invites.map((i) => <ClinicInvite key={i.member_id} {...i} />)}{banner}</> : banner}
     />
   )
 }

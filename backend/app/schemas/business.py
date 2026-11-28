@@ -302,6 +302,7 @@ class StaffOut(BaseModel):
     branch_name: str | None
     joined_on: date | None
     is_active: bool
+    invite_pending: bool = False  # waiting for them to accept (they already had an account)
     clinical_access: bool = False
     today: AttendanceStatus | None
     check_in: time | None

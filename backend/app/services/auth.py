@@ -9,10 +9,10 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.deps import can_treat
 from app.core.security import create_access_token, new_refresh_token
-from app.models.clinic import Clinic, ClinicMember, PhysioProfile
+from app.models.clinic import Clinic, ClinicMember, MembershipRole, PhysioProfile
 from app.models.patient import Patient
 from app.models.user import RefreshToken, User
-from app.schemas.auth import MembershipOut, MeOut, TokenOut
+from app.schemas.auth import ClinicInviteOut, MembershipOut, MeOut, TokenOut
 
 settings = get_settings()
 
@@ -24,6 +24,14 @@ def build_me(db: Session, user: User) -> MeOut:
         select(ClinicMember, Clinic.name, Clinic.twin_pilot, Clinic.ai_assist)
         .join(Clinic, Clinic.id == ClinicMember.clinic_id)
         .where(ClinicMember.user_id == user.id, ClinicMember.is_active.is_(True))
+        # The console opens the first one: their own clinic, else the one they joined first, so accepting an invite
+        # never moves them to a different clinic.
+        .order_by((ClinicMember.role == MembershipRole.OWNER).desc(), ClinicMember.created_at)
+    ).all()
+    invites = db.execute(
+        select(ClinicMember.id, Clinic.name, ClinicMember.role)
+        .join(Clinic, Clinic.id == ClinicMember.clinic_id)
+        .where(ClinicMember.user_id == user.id, ClinicMember.invite_pending.is_(True), Clinic.is_active.is_(True))
     ).all()
     patient_id = db.scalar(select(Patient.id).where(Patient.user_id == user.id))
     verification = db.scalar(select(PhysioProfile.verification_status).where(PhysioProfile.user_id == user.id))
@@ -43,6 +51,7 @@ def build_me(db: Session, user: User) -> MeOut:
             MembershipOut(clinic_id=m.clinic_id, clinic_name=name, role=m.role, branch_id=m.branch_id, can_treat=can_treat(m), twin_pilot=pilot,
                           ai_assist=bool(ai and get_settings().openai_api_key)) for m, name, pilot, ai in rows
         ],
+        clinic_invites=[ClinicInviteOut(member_id=mid, clinic_name=name, role=role) for mid, name, role in invites],
     )
 
 

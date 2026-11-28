@@ -72,6 +72,14 @@ class MembershipOut(BaseModel):
     ai_assist: bool = False  # AI assist switched on for this clinic and configured on the server
 
 
+class ClinicInviteOut(BaseModel):
+    """A clinic that added this person to its team; they get access once they accept."""
+
+    member_id: uuid.UUID
+    clinic_name: str
+    role: MembershipRole
+
+
 class PatientInviteInfo(BaseModel):
     clinic_name: str
     first_name: str  # first name only: enough to recognise the invite, not to identify someone
@@ -94,6 +102,7 @@ class MeOut(BaseModel):
     patient_id: uuid.UUID | None = None
     physio_verification: VerificationStatus | None = None
     memberships: list[MembershipOut] = []
+    clinic_invites: list[ClinicInviteOut] = []
 
 
 class TokenOut(BaseModel):

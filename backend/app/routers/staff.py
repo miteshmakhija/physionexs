@@ -14,14 +14,16 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.deps import DB, CurrentUser, require_clinic_member
 from app.core.security import hash_password
-from app.models.clinic import Branch, ClinicMember, MembershipRole, PhysioProfile
+from app.models.clinic import Branch, Clinic, ClinicMember, MembershipRole, PhysioProfile
 from app.models.engagement import Notification
 from app.models.hr import Attendance, AttendanceStatus, LeaveRequest, LeaveStatus, LeaveType, Payslip, PayslipStatus
 from app.models.user import RefreshToken, User, UserRole
 from app.schemas.business import AttendanceDay, AttendanceIn, LeaveIn, LeaveOut, PayrollOut, PayslipOut, StaffIn, StaffOut, StaffUpdate
 from app.services import audit
+from app.services import email as mailer
 
 router = APIRouter(prefix="/clinic", tags=["staff"])
 
@@ -48,7 +50,7 @@ def _staff_out(db: Session, m: ClinicMember, day: date | None = None) -> StaffOu
     return StaffOut(
         id=m.id, user_id=user.id, full_name=user.full_name, phone=user.phone, email=user.email, role=m.role, job_title=m.job_title, department=m.department,
         employee_code=m.employee_code, monthly_salary_paise=m.monthly_salary_paise, branch_id=m.branch_id, branch_name=branch.name if branch else None,
-        joined_on=m.joined_on, is_active=m.is_active, clinical_access=m.clinical_access, today=att.status if att else None,
+        joined_on=m.joined_on, is_active=m.is_active, invite_pending=m.invite_pending, clinical_access=m.clinical_access, today=att.status if att else None,
         check_in=att.check_in if att else None, check_out=att.check_out if att else None,
     )
 
@@ -66,7 +68,11 @@ def list_staff(member: Owner, db: DB, include_inactive: bool = False) -> list[St
 
 @router.post("/staff", response_model=StaffOut, status_code=status.HTTP_201_CREATED)
 def add_staff(body: StaffIn, member: Owner, user: CurrentUser, db: DB, request: Request) -> StaffOut:
-    """Add a team member. They sign in on the practice console with this email and the temporary password."""
+    """Add a team member. They sign in on the practice console with this email and the temporary password.
+
+    Someone who already has an account (they work at another clinic, or run their own) is invited instead: they get
+    no access until they accept, the temporary password is ignored, and this clinic can never change their sign-in.
+    """
     if body.branch_id and db.scalar(select(Branch.clinic_id).where(Branch.id == body.branch_id)) != member.clinic_id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Unknown branch")
     email = body.email.lower()
@@ -77,6 +83,7 @@ def add_staff(body: StaffIn, member: Owner, user: CurrentUser, db: DB, request: 
         raise HTTPException(status.HTTP_409_CONFLICT, "This email belongs to a platform administrator")
     if body.phone and (holder := db.scalar(select(User.id).where(User.phone == body.phone))) and (person is None or holder != person.id):
         raise HTTPException(status.HTTP_409_CONFLICT, "This mobile number is already used by another account")
+    existing = person is not None
     if person is None:
         person = User(full_name=body.full_name, email=email, phone=body.phone, password_hash=hash_password(body.password), role=UserRole.STAFF,
                       must_change_password=True)  # temporary: they choose their own at first sign-in
@@ -90,15 +97,49 @@ def add_staff(body: StaffIn, member: Owner, user: CurrentUser, db: DB, request: 
         department=body.department, monthly_salary_paise=body.monthly_salary_paise, joined_on=body.joined_on or _today(),
         employee_code=body.employee_code or _next_code(db, member.clinic_id),
         clinical_access=body.clinical_access and body.role == MembershipRole.STAFF,
+        is_active=not existing, invite_pending=existing,
     )
     db.add(m)
-    if body.role == MembershipRole.PHYSIO and body.registration_no and not db.scalar(select(PhysioProfile.id).where(PhysioProfile.user_id == person.id)):
+    # Only on an account this clinic just created: never write onto someone else's profile.
+    if not existing and body.role == MembershipRole.PHYSIO and body.registration_no:
         # Stored for prescriptions; not listed publicly until a Super Admin verifies it.
         db.add(PhysioProfile(user_id=person.id, registration_no=body.registration_no, qualification=body.job_title))
     db.flush()
-    audit.record(db, action="create", entity="clinic_member", entity_id=m.id, actor_user_id=user.id, clinic_id=member.clinic_id, summary=f"{body.full_name} · {body.role.value}", request=request)
+    audit.record(db, action="invite" if existing else "create", entity="clinic_member", entity_id=m.id, actor_user_id=user.id, clinic_id=member.clinic_id,
+                 summary=f"{person.full_name} · {body.role.value}", request=request)
     db.commit()
+    if existing:
+        _send_team_invite(db, person, member.clinic_id, user)
     return _staff_out(db, m)
+
+
+def _send_team_invite(db: Session, person: User, clinic_id: uuid.UUID, inviter: User) -> None:
+    clinic = db.get(Clinic, clinic_id)
+    if not person.email or clinic is None:
+        return
+    text = (
+        f"Hi {person.full_name.split()[0]},\n\n"
+        f"{inviter.full_name} has added you to the team at {clinic.name} on Physionexs.\n\n"
+        f"Sign in to the practice console to accept or decline: {get_settings().web_url}/signin?next=/clinic\n\n"
+        "If you don't know this clinic, choose Decline. They can't see your account or change your sign-in details."
+    )
+    try:
+        mailer.send_email(person.email, f"{clinic.name} added you to their team", text)
+    except Exception:  # noqa: BLE001  (the invite stands; they'll also see it when they next sign in)
+        pass
+
+
+ACCOUNT_NOT_YOURS = "This person's sign-in details are managed from their own account. Only accounts your clinic created can be changed here."
+
+
+def _clinic_owns_account(db: Session, person: User, m: ClinicMember) -> bool:
+    """A staff account this clinic created and that belongs to no other clinic, so changing its email or password can't
+    reach into another clinic's data. (An invite they haven't accepted gives that clinic nothing, so it doesn't count.)"""
+    if person.role != UserRole.STAFF or m.invite_pending:
+        return False
+    elsewhere = db.scalar(select(func.count()).select_from(ClinicMember).where(ClinicMember.user_id == person.id, ClinicMember.clinic_id != m.clinic_id,
+                                       ClinicMember.invite_pending.is_(False)))
+    return not elsewhere
 
 
 def _next_code(db: Session, clinic_id: uuid.UUID) -> str:
@@ -112,20 +153,28 @@ def update_staff(member_id: uuid.UUID, body: StaffUpdate, member: Owner, user: C
     if m.role == MembershipRole.OWNER and (body.role or body.is_active is False):
         raise HTTPException(status.HTTP_409_CONFLICT, "The clinic owner's role can't be changed here")
     changes = body.model_dump(exclude_unset=True)
+    if m.invite_pending and changes.get("is_active"):
+        raise HTTPException(status.HTTP_409_CONFLICT, "They haven't accepted your invite yet")
     if changes.get("branch_id") and db.scalar(select(Branch.clinic_id).where(Branch.id == changes["branch_id"])) != member.clinic_id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Unknown branch")
 
     # Name, email, mobile and password live on the person's account: only for staff accounts this clinic created.
+    person = db.get(User, m.user_id)
     account = {k: changes.pop(k) for k in ("full_name", "email", "phone", "password") if k in changes}
+    # The edit form sends every field: only what actually differs counts as a change.
+    current = {"full_name": person.full_name, "email": (person.email or "").lower(), "phone": person.phone}
+    if account.get("email"):
+        account["email"] = account["email"].lower()
+    account = {k: v for k, v in account.items() if (v if k == "password" else v != current[k])}
     if account:
-        person = db.get(User, m.user_id)
-        if person.role != UserRole.STAFF:
-            raise HTTPException(status.HTTP_409_CONFLICT, "Only staff accounts' sign-in details can be changed here")
+        if not _clinic_owns_account(db, person, m):
+            raise HTTPException(status.HTTP_409_CONFLICT, ACCOUNT_NOT_YOURS)
         if account.get("email"):
             email = account["email"].lower()
             if db.scalar(select(User.id).where(func.lower(User.email) == email, User.id != person.id)):
                 raise HTTPException(status.HTTP_409_CONFLICT, "This email is already used by another account")
             person.email = email
+            person.email_verified = False  # nobody has proven they own the new address
         if "phone" in account:
             if account["phone"] and db.scalar(select(User.id).where(User.phone == account["phone"], User.id != person.id)):
                 raise HTTPException(status.HTTP_409_CONFLICT, "This mobile number is already used by another account")

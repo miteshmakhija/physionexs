@@ -220,7 +220,7 @@ function Team({ clinicId }: { clinicId: string }) {
           <li key={m.id} className={cx('flex items-center gap-4 py-3 text-[14px]', editing?.id === m.id && 'bg-surface-2')}>
             <Avatar name={m.full_name} />
             <span className="min-w-0 flex-1">
-              <span className="block font-semibold">{m.full_name} <span className="eyebrow ml-1">{m.role === 'owner' ? 'Doctor-Admin' : m.role}{m.clinical_access ? ' · clinical access' : ''}{m.is_active ? '' : ' · inactive'}</span></span>
+              <span className="block font-semibold">{m.full_name} <span className="eyebrow ml-1">{m.role === 'owner' ? 'Doctor-Admin' : m.role}{m.clinical_access ? ' · clinical access' : ''}{m.invite_pending ? ' · invited' : m.is_active ? '' : ' · inactive'}</span></span>
               <span className="block text-[12.5px] text-muted">{[m.employee_code, m.job_title, m.department, m.branch_name ?? 'All branches', m.email, m.phone].filter(Boolean).join(' · ')}</span>
             </span>
             <span className="tabular-nums text-muted">{m.monthly_salary_paise ? `${rupees(m.monthly_salary_paise)}/mo` : ''}</span>
@@ -237,8 +237,10 @@ function Team({ clinicId }: { clinicId: string }) {
           {editing
             ? isOwnerRow
               ? 'Your own sign-in details are changed from your account, not here.'
+              : editing.invite_pending
+                ? 'Invited: they already have a Physionexs account and get access once they accept. Their sign-in details are theirs to manage.'
               : 'Changes apply straight away. A new password signs them out everywhere.'
-            : 'They sign in on the practice console (Staff tab) with this email and the temporary password. Share it with them; they can change it with “Forgot password”.'}
+            : 'They sign in on the practice console (Staff tab) with this email and the temporary password. Share it with them; they can change it with “Forgot password”. If the email already has a Physionexs account, they get an invite to accept instead.'}
         </p>
         {!isOwnerRow && (
           <>
@@ -278,7 +280,7 @@ function Team({ clinicId }: { clinicId: string }) {
             </Select>
           </Field>
         </div>
-        {editing && !isOwnerRow && (
+        {editing && !isOwnerRow && !editing.invite_pending && (
           <Field label="Status">
             <Select value={f.active} onChange={set('active')}>
               <option value="yes">Active</option>

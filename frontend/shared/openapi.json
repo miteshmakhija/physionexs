@@ -737,6 +737,102 @@
         }
       }
     },
+    "/auth/clinic-invites/{member_id}/accept": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Accept Clinic Invite",
+        "operationId": "accept_clinic_invite_auth_clinic_invites__member_id__accept_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "member_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Member Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/clinic-invites/{member_id}/decline": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Decline Clinic Invite",
+        "operationId": "decline_clinic_invite_auth_clinic_invites__member_id__decline_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "member_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Member Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/patient-invite": {
       "get": {
         "tags": [
@@ -8658,7 +8754,7 @@
           "staff"
         ],
         "summary": "Add Staff",
-        "description": "Add a team member. They sign in on the practice console with this email and the temporary password.",
+        "description": "Add a team member. They sign in on the practice console with this email and the temporary password.\n\nSomeone who already has an account (they work at another clinic, or run their own) is invited instead: they get\nno access until they accept, the temporary password is ignored, and this clinic can never change their sign-in.",
         "operationId": "add_staff_clinic_staff_post",
         "security": [
           {
@@ -12330,6 +12426,30 @@
         ],
         "title": "ClinicBranchOut"
       },
+      "ClinicInviteOut": {
+        "properties": {
+          "member_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Member Id"
+          },
+          "clinic_name": {
+            "type": "string",
+            "title": "Clinic Name"
+          },
+          "role": {
+            "$ref": "#/components/schemas/MembershipRole"
+          }
+        },
+        "type": "object",
+        "required": [
+          "member_id",
+          "clinic_name",
+          "role"
+        ],
+        "title": "ClinicInviteOut",
+        "description": "A clinic that added this person to its team; they get access once they accept."
+      },
       "ClinicPatientStatus": {
         "type": "string",
         "enum": [
@@ -14710,6 +14830,14 @@
             },
             "type": "array",
             "title": "Memberships",
+            "default": []
+          },
+          "clinic_invites": {
+            "items": {
+              "$ref": "#/components/schemas/ClinicInviteOut"
+            },
+            "type": "array",
+            "title": "Clinic Invites",
             "default": []
           }
         },
@@ -18866,6 +18994,11 @@
           "is_active": {
             "type": "boolean",
             "title": "Is Active"
+          },
+          "invite_pending": {
+            "type": "boolean",
+            "title": "Invite Pending",
+            "default": false
           },
           "clinical_access": {
             "type": "boolean",
