@@ -94,7 +94,7 @@ function ExerciseDetail({ ex, index, total, day, onDone }: { ex: Ex; index: numb
     <div className="h-fit border border-line p-6 lg:sticky lg:top-24">
       <p className="eyebrow">Exercise {index} of {total} · {ex.body_region}</p>
       <h2 className="mt-1 text-[22px] font-bold tracking-[-0.02em]">{ex.name}</h2>
-      {video ? <video src={video.url} poster={video.thumbnail_url ?? undefined} controls className="mt-4 w-full bg-surface-2" /> : image ? <img src={image.url} alt="" className="mt-4 w-full" /> : null}
+      {video ? <video src={video.url} poster={video.thumbnail_url ?? undefined} controls className="mt-4 w-full bg-surface-2" /> : image ? <img src={image.url} alt={`How to do ${ex.name}`} className="mx-auto mt-4 w-full max-w-[480px] border border-line" /> : null}
       <div className="mt-4 grid grid-cols-3 border-y border-line py-3 text-center">
         <div><p className="text-[22px] font-bold">{ex.sets}</p><p className="text-[12px] text-muted">sets</p></div>
         <div><p className="text-[22px] font-bold">{ex.reps ?? ex.hold_seconds}</p><p className="text-[12px] text-muted">{ex.reps ? 'reps' : 'sec hold'}</p></div>

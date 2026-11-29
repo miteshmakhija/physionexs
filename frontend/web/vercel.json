@@ -6,6 +6,6 @@
     { "source": "/find", "destination": "https://physionexs-api.vercel.app/seo/find" },
     { "source": "/physios/:id", "destination": "https://physionexs-api.vercel.app/seo/physios/:id" },
     { "source": "/clinics/:id", "destination": "https://physionexs-api.vercel.app/seo/clinics/:id" },
-    { "source": "/((?!api/|brand/|assets/|favicon.ico|robots.txt|sitemap.xml|spa.html).*)", "destination": "/spa.html" }
+    { "source": "/((?!api/|brand/|assets/|exercises/|favicon.ico|robots.txt|sitemap.xml|spa.html).*)", "destination": "/spa.html" }
   ]
 }

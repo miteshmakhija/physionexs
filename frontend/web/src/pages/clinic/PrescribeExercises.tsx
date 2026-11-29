@@ -107,8 +107,14 @@ function Editor({ patient, plan, clinicId }: { patient: Schemas['PatientFileOut'
             <ul className="mt-3 max-h-[640px] divide-y divide-line overflow-y-auto border-y border-line">
               {library.data?.items.map((e) => {
                 const added = items.some((i) => i.exercise_id === e.id)
+                const picture = e.media.find((m) => m.kind === 'image')
                 return (
                   <li key={e.id} className="flex items-start gap-3 py-3">
+                    {picture && (
+                      <a href={picture.url} target="_blank" rel="noreferrer" title="Open the animation" className="shrink-0">
+                        <img src={picture.url} alt="" loading="lazy" className="size-16 border border-line object-cover" />
+                      </a>
+                    )}
                     <div className="min-w-0 flex-1">
                       <p className="text-[14px] font-semibold">{e.name}{e.visibility === 'clinic' && <span className="eyebrow ml-2">Your clinic</span>}</p>
                       <p className="text-[12.5px] text-muted">{[e.body_region, e.category, e.position?.replace('_', ' '), (e.equipment ?? []).join(', ')].filter(Boolean).join(' · ')}</p>

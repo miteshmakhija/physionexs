@@ -49,7 +49,7 @@ export default function ExerciseDetail() {
           <Text variant="eyebrow">Exercise {list.indexOf(ex) + 1} of {list.length} · {ex.body_region}</Text>
           <Text variant="title">{ex.name}</Text>
         </View>
-        {image && <Image source={{ uri: image.thumbnail_url ?? image.url }} style={{ width: '100%', aspectRatio: 4 / 3 }} contentFit="cover" />}
+        {image && <Image source={{ uri: image.url }} style={{ width: '100%', aspectRatio: 1 }} contentFit="contain" accessibilityLabel={`How to do ${ex.name}`} />}
         <View style={{ flexDirection: 'row', borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.line, paddingVertical: 12 }}>
           <Big value={String(ex.sets)} label="sets" />
           <Big value={String(ex.reps ?? ex.hold_seconds)} label={ex.reps ? 'reps' : 'sec hold'} />

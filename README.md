@@ -30,7 +30,7 @@ cp .env.example .env                                   # fill in DATABASE_URL, D
 - Without MSG91 keys, login OTPs are printed to the API log instead of being sent by SMS.
 - Without Razorpay keys, checkout is simulated (orders start with `order_dev_`; the app asks you to confirm a fake payment). This is refused when `ENVIRONMENT=production`.
 - Demo data: `python -m app.cli seed-demo` adds 3 verified physios in Pune with weekly hours (password `demo-physio-123`, emails `iap-demo-100X@demo.physionexs.com`); `python -m app.cli purge-demo` removes them.
-- Exercise library: `python -m app.cli seed-exercises` loads 42 starter exercises as **in review**. They're draft content written to seed the library — a Physionexs physiotherapist must check each one and publish it from **Super Admin → Exercise library** before clinics can prescribe it. (`--publish` skips review and is refused outside development.)
+- Exercise library: `python -m app.cli sync-exercises` makes the platform library exactly the master list in `backend/app/seed/exercises.py` (17 exercises: knee, shoulder, back, neck), published, each with its animation from `frontend/web/public/exercises/`. Other platform exercises are taken out of the library but stay in programs that already use them. Safe to run again after editing the list. The animations ship with the website, so deploy the web app too.
 - Tests: `.venv/Scripts/python -m pytest` (unit). The end-to-end booking tests write to the configured database and clean up afterwards: `PNX_INTEGRATION=1 .venv/Scripts/python -m pytest` — point them at a Neon dev branch, not production.
 
 ### Web

@@ -329,7 +329,9 @@ def set_plan_exercises(plan_id: uuid.UUID, items: list[PlanExerciseIn], member: 
     if len(items) > 30:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A program can have at most 30 exercises")
     ids = {i.exercise_id for i in items}
-    allowed = set(
+    # Exercises already in this program may stay even if since retired from the library; new ones must be on offer.
+    current = set(db.scalars(select(CarePlanExercise.exercise_id).where(CarePlanExercise.care_plan_id == plan.id, CarePlanExercise.is_active.is_(True))))
+    allowed = current | set(
         db.scalars(
             select(Exercise.id).where(
                 Exercise.id.in_(ids),

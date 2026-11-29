@@ -5,7 +5,7 @@
     python -m app.cli seed-settings
     python -m app.cli seed-demo      # 3 verified demo physios in Pune (dev only)
     python -m app.cli purge-demo
-    python -m app.cli seed-exercises  # starter library, status "in review" until a physio publishes each
+    python -m app.cli sync-exercises  # the master exercise list (app/seed/exercises.py), published with animations
 """
 
 import argparse
@@ -85,8 +85,7 @@ def main() -> None:
     sub.add_parser("seed-settings")
     sub.add_parser("seed-demo")
     sub.add_parser("purge-demo")
-    seed_ex = sub.add_parser("seed-exercises")
-    seed_ex.add_argument("--publish", action="store_true", help="dev only: publish immediately, skipping clinical review")
+    sub.add_parser("sync-exercises", help="make the platform library exactly the master list in app/seed/exercises.py")
     args = parser.parse_args()
 
     if args.cmd == "create-admin":
@@ -95,15 +94,13 @@ def main() -> None:
         reset_admin_password(args.email, args.reset_2fa)
     elif args.cmd == "seed-settings":
         seed_settings()
-    elif args.cmd == "seed-exercises":
-        from app.core.config import get_settings
-        from app.seed.loader import seed_exercises
+    elif args.cmd == "sync-exercises":
+        from app.seed.loader import sync_master_exercises
 
-        if args.publish and not get_settings().is_dev:
-            sys.exit("--publish is only for development; publish reviewed exercises from Super Admin.")
         with SessionLocal() as db:
-            n = seed_exercises(db, publish=args.publish)
-        print(f"Added {n} starter exercises ({'published' if args.publish else 'in review'}).")
+            n = sync_master_exercises(db)
+        print(f"Master exercise list: {n['added']} added, {n['updated']} updated (published with animations); "
+              f"{n['retired']} other exercises taken out of the library.")
     elif args.cmd in ("seed-demo", "purge-demo"):
         from app.core.config import get_settings
         from app.devtools import DEMO_PASSWORD, purge_demo, seed_demo
