@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { useClinic } from '@/auth/useClinic'
@@ -116,6 +116,7 @@ function NoteForm({ patient, draft, formDef, onSaved, clinicId, twinPilot, aiAss
   const goTo = (i: number) => {
     // Arriving at the note fills any S/O/A/P box that is still empty; typed text is never replaced silently.
     if (steps[i]?.kind === 'note') fillSoap(true)
+    autosave()
     setStepIdx(i)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -136,8 +137,12 @@ function NoteForm({ patient, draft, formDef, onSaved, clinicId, twinPilot, aiAss
     ? `Knee ${id === 'rom' ? 'flexion and extension lag (°)' : 'flexion and extension grades'} are saved to recovery tracking when you sign.`
     : undefined
 
+  // Everything the note saves, as one string: autosave runs only when it differs from what was last saved.
+  const snapshot = JSON.stringify({ visitType, values, screen, soap, vitals, pain })
+  const [savedSnapshot, setSavedSnapshot] = useState(snapshot) // an untouched new note is never saved
+  const signed = useRef(false)
   const save = useMutation({
-    mutationFn: async ({ sign, text }: { sign: boolean; text: typeof soap }) => {
+    mutationFn: async ({ sign, text }: { sign: boolean; text: typeof soap; snap?: string; auto?: boolean }) => {
       const assessment_form = {
         version: FORM_VERSION, visit_type: visitType, sections: values,
         red_flags: screen.flags, red_flag_action: positive ? screen.action : null,
@@ -148,6 +153,10 @@ function NoteForm({ patient, draft, formDef, onSaved, clinicId, twinPilot, aiAss
       const n = await (noteId
         ? api<Note>(`/clinic/consultations/${noteId}`, { method: 'PUT', clinicId, json })
         : api<Note>(`/clinic/patients/${patient.id}/consultations`, { method: 'POST', clinicId, json }))
+      if (!noteId) {
+        // Reloading the page now reopens this draft. replaceState keeps the form mounted (no router navigation).
+        window.history.replaceState(window.history.state, '', `${window.location.pathname}?note=${n.id}`)
+      }
       setNoteId(n.id)
       // Signed history adds new conditions to the medical background (additive only; nothing is removed).
       if (sign && values.history) {
@@ -159,11 +168,35 @@ function NoteForm({ patient, draft, formDef, onSaved, clinicId, twinPilot, aiAss
       }
       return n
     },
-    onSuccess: (_n, { sign }) => {
+    onSuccess: (_n, { sign, snap }) => {
+      if (snap) setSavedSnapshot(snap)
+      if (sign) signed.current = true
       setSavedAt(new Date())
       onSaved(sign)
     },
   })
+  // Autosave: when moving between steps and every 30 seconds, if anything changed and no save is running.
+  const latest = useRef({ snapshot, saved: savedSnapshot, soap, pending: save.isPending, mutate: save.mutate })
+  useEffect(() => {
+    latest.current = { snapshot, saved: savedSnapshot, soap, pending: save.isPending, mutate: save.mutate }
+  })
+  const autosave = useCallback(() => {
+    const l = latest.current
+    if (signed.current || l.pending || l.snapshot === l.saved) return
+    l.mutate({ sign: false, text: l.soap, snap: l.snapshot, auto: true })
+  }, [])
+  useEffect(() => {
+    const timer = window.setInterval(autosave, 30_000)
+    // Closing or reloading the tab with unsaved changes asks first.
+    const warn = (e: BeforeUnloadEvent) => {
+      if (!signed.current && latest.current.snapshot !== latest.current.saved) e.preventDefault()
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('beforeunload', warn)
+    }
+  }, [autosave])
   const set = (k: keyof typeof soap) => (e: { target: { value: string } }) => setSoap({ ...soap, [k]: e.target.value })
   const draftO = useMutation({
     mutationFn: () => api<{ text: string }>(`/clinic/ai/patients/${patient.id}/objective`, { method: 'POST', clinicId }),
@@ -229,9 +262,14 @@ function NoteForm({ patient, draft, formDef, onSaved, clinicId, twinPilot, aiAss
 
           {save.error && <Alert>{(save.error as Error).message}</Alert>}
           <div className="flex flex-wrap items-center gap-3">
-            <Button onClick={() => { const text = drafted(true); setSoap(text); save.mutate({ sign: true, text }) }} loading={save.isPending} disabled={!!signBlock}>Save & sign</Button>
-            <Button variant="secondary" onClick={() => save.mutate({ sign: false, text: soap })} disabled={save.isPending}>Save draft</Button>
-            {savedAt && <span className="text-[13px] text-muted">Draft saved {savedAt.toLocaleTimeString()}</span>}
+            <Button onClick={() => { const text = drafted(true); setSoap(text); save.mutate({ sign: true, text }) }} loading={save.isPending && !save.variables?.auto} disabled={!!signBlock || save.isPending}>Save & sign</Button>
+            <Button variant="secondary" onClick={() => save.mutate({ sign: false, text: soap, snap: snapshot })} disabled={save.isPending}>Save draft</Button>
+            <span className="text-[13px] text-muted" aria-live="polite">
+              {save.isPending && !save.variables?.sign ? 'Saving…'
+                : save.isError ? 'Not saved: we’ll try again in 30 seconds.'
+                : savedAt ? `Saved ${savedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}${snapshot === savedSnapshot ? '' : ' · unsaved changes'}`
+                : 'Saves automatically'}
+            </span>
             <Link to={`/clinic/patients/${patient.id}/exercises`} className="eyebrow ml-auto !text-ink hover:underline">Prescribe exercises →</Link>
           </div>
           <p className={`text-[12.5px] ${signBlock ? 'font-semibold text-danger' : 'text-muted'}`}>{signBlock ?? "Signed notes are locked and can't be edited."}</p>
