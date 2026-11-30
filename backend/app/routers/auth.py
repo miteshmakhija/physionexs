@@ -496,7 +496,7 @@ def reset_password_with_link(body: ResetLinkIn, db: DB, request: Request) -> Res
 def google_sign_in(body: GoogleIn, db: DB, request: Request, response: Response) -> TokenOut:
     """Exchange a Google authorization code. Patients are created on first sign-in; clinic accounts must already exist."""
     try:
-        who = google.identity_from_code(body.code, body.redirect_uri)
+        who = google.identity_from_code(body.code, body.redirect_uri, body.code_verifier)
     except google.GoogleAuthError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
 

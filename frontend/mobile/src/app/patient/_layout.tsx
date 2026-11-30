@@ -20,6 +20,8 @@ export default function PatientStack() {
       <Stack.Screen name="pay" options={{ title: 'Payment', presentation: 'modal' }} />
       <Stack.Screen name="appointment/[id]" options={{ title: 'Appointment' }} />
       <Stack.Screen name="exercise/[id]" options={{ title: 'Exercise' }} />
+      <Stack.Screen name="rx/[id]" options={{ title: 'Prescription' }} />
+      <Stack.Screen name="invoice/[id]" options={{ title: 'Invoice' }} />
     </Stack>
   )
 }

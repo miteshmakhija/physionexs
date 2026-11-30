@@ -52,7 +52,8 @@ function RootNavigator() {
   }, [status])
 
   // Push: register this phone once signed in; open the right screen when a notification is tapped.
-  const role = me?.role
+  // A temporary password (set by the clinic) must be replaced before anything else opens.
+  const role = me?.must_change_password ? undefined : me?.role
   useEffect(() => {
     if (!me) return
     void registerForPush()
@@ -72,6 +73,9 @@ function RootNavigator() {
         <Stack.Screen name="physio-sign-in" />
         <Stack.Screen name="forgot-password" />
       </Stack.Protected>
+      <Stack.Protected guard={!!me?.must_change_password}>
+        <Stack.Screen name="change-password" />
+      </Stack.Protected>
       <Stack.Protected guard={role === 'patient'}>
         <Stack.Screen name="patient" />
       </Stack.Protected>
@@ -82,6 +86,7 @@ function RootNavigator() {
         <Stack.Screen name="admin" />
       </Stack.Protected>
       <Stack.Screen name="index" />
+      <Stack.Screen name="google-auth" />
     </Stack>
   )
 }

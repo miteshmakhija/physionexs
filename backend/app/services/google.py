@@ -33,7 +33,7 @@ def is_configured() -> bool:
     return bool(settings.google_client_id and settings.google_client_secret)
 
 
-def identity_from_code(code: str, redirect_uri: str) -> GoogleIdentity:
+def identity_from_code(code: str, redirect_uri: str, code_verifier: str | None = None) -> GoogleIdentity:
     if not is_configured():
         raise GoogleAuthError("Google sign-in is not configured")
     if redirect_uri not in settings.google_redirect_uris:
@@ -47,6 +47,7 @@ def identity_from_code(code: str, redirect_uri: str) -> GoogleIdentity:
                 "client_secret": settings.google_client_secret,
                 "redirect_uri": redirect_uri,
                 "grant_type": "authorization_code",
+                **({"code_verifier": code_verifier} if code_verifier else {}),
             },
             timeout=10,
         )

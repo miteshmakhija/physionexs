@@ -5,10 +5,11 @@ import { KeyboardAvoidingView, Platform, View } from 'react-native'
 
 import { useSession } from '@/auth/session'
 import { Approach } from '@/components/Approach'
+import { GoogleButton } from '@/components/GoogleButton'
 import { Button, Card, ErrorText, Field, Screen, Text } from '@/components/ui'
 import { colors, font } from '@shared/tokens'
 
-/** Patients sign in with email + password. Clinic accounts are refused here and sent to the practice console. */
+/** Patients sign up and sign in with Google, or with email + password (no phone). Clinic accounts are refused here and sent to the practice console. */
 export default function SignIn() {
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -42,7 +43,7 @@ export default function SignIn() {
 function EmailForm() {
   const { login, registerPatient } = useSession()
   const [mode, setMode] = useState<'signin' | 'register'>('signin')
-  const [f, setF] = useState({ full_name: '', email: '', phone: '', password: '' })
+  const [f, setF] = useState({ full_name: '', email: '', password: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const set = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v })
@@ -51,7 +52,7 @@ function EmailForm() {
     setBusy(true)
     setError(null)
     try {
-      if (mode === 'register') await registerPatient({ full_name: f.full_name, email: f.email, phone: f.phone || null, password: f.password })
+      if (mode === 'register') await registerPatient({ full_name: f.full_name, email: f.email, password: f.password })
       else await login(f.email, f.password, 'patient')
       router.replace('/')
     } catch (e) {
@@ -64,10 +65,11 @@ function EmailForm() {
   return (
     <Card style={{ gap: 16 }}>
       <Text variant="title">{mode === 'register' ? 'Create your account' : 'Welcome'}</Text>
+      <GoogleButton />
+      <Text variant="caption" style={{ textAlign: 'center' }}>or with your email</Text>
       {error && <ErrorText>{error}</ErrorText>}
       {mode === 'register' && <Field label="Full name" value={f.full_name} onChangeText={set('full_name')} autoComplete="name" />}
       <Field label="Email" value={f.email} onChangeText={set('email')} keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="emailAddress" />
-      {mode === 'register' && <Field label="Mobile number (optional)" hint="For appointment reminders. You sign in with your email." value={f.phone} onChangeText={set('phone')} keyboardType="phone-pad" autoComplete="tel" />}
       <Field label="Password" hint={mode === 'register' ? 'At least 8 characters.' : undefined} value={f.password} onChangeText={set('password')} secureTextEntry
         textContentType={mode === 'register' ? 'newPassword' : 'password'} autoComplete={mode === 'register' ? 'new-password' : 'current-password'} />
       <Button title={mode === 'register' ? 'Create account' : 'Sign in'} onPress={submit} loading={busy} />

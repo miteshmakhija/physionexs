@@ -7,7 +7,7 @@ export type Schemas = components['schemas']
 export type Me = Schemas['MeOut']
 export type TokenOut = Schemas['TokenOut']
 
-const BASE = (process.env.EXPO_PUBLIC_API_URL ?? 'https://api.physionexs.com').replace(/\/$/, '')
+const BASE = (process.env.EXPO_PUBLIC_API_URL ?? 'https://physionexs-api.vercel.app').replace(/\/$/, '')
 const REFRESH_KEY = 'pnx_refresh'
 
 export class ApiError extends Error {

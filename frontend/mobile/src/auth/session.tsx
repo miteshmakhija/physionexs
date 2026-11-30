@@ -11,7 +11,7 @@ interface Session {
   status: Status
   me: Me | null
   login: (email: string, password: string, portal: Portal, totpCode?: string) => Promise<Me>
-  registerPatient: (body: { full_name: string; email: string; phone?: string | null; password: string }) => Promise<Me>
+  registerPatient: (body: { full_name: string; email: string; password: string }) => Promise<Me>
   logout: () => Promise<void>
 }
 

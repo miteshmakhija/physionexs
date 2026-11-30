@@ -6,9 +6,31 @@ import { Alert, Button, Card, Field, FullPageSpinner, Input, Logo } from '@/comp
 import { api, ApiError, applyTokens, type TokenOut } from '@/lib/api'
 import { googleRedirectUri, takeGoogleState, type Intent } from '@/lib/google'
 
-/** Google redirects here with ?code&state. We finish sign-in with the API. */
+/** The mobile app starts Google sign-in with a state like `app.<random>` and finishes it itself (with PKCE). */
+const APP_STATE = /^app\.[A-Za-z0-9_-]{16,}$/
+
+/** Google redirects here with ?code&state. We finish sign-in with the API, or hand the reply back to the mobile app. */
 export default function GoogleCallback() {
   const [params] = useSearchParams()
+  if (APP_STATE.test(params.get('state') ?? '')) return <BackToApp params={params} />
+  return <WebCallback params={params} />
+}
+
+function BackToApp({ params }: { params: URLSearchParams }) {
+  const href = `physionexs://google-auth?${params}`
+  useEffect(() => window.location.replace(href), [href])
+  return (
+    <div className="grid min-h-dvh place-items-center px-4">
+      <Card className="w-full max-w-[420px] p-8 text-center">
+        <Logo className="mx-auto mb-6 h-9" />
+        <p className="text-[14px]">Returning to the Physionexs app…</p>
+        <a href={href} className="eyebrow mt-6 inline-block !text-ink underline">Open the app</a>
+      </Card>
+    </div>
+  )
+}
+
+function WebCallback({ params }: { params: URLSearchParams }) {
   const navigate = useNavigate()
   const ran = useRef(false)
   const [error, setError] = useState<string | null>(null)

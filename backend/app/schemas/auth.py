@@ -162,6 +162,8 @@ class GoogleIn(BaseModel):
     code: Annotated[str, Field(min_length=10, max_length=2048)]
     redirect_uri: Annotated[str, Field(max_length=300)]
     intent: Literal["patient", "physio"]  # "physio": existing clinic accounts only (never creates one)
+    # PKCE (RFC 7636): the mobile app sends it, so a code caught on its way back to the app is useless on its own.
+    code_verifier: Annotated[str | None, Field(min_length=43, max_length=128, pattern=r"^[A-Za-z0-9._~-]+$")] = None
 
 
 class GoogleTotpIn(BaseModel):

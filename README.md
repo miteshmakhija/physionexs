@@ -52,6 +52,28 @@ npx expo start
 
 Run the API with `--host 0.0.0.0` so a phone on the same Wi-Fi can reach it.
 
+#### Android APK (install and test on a phone or emulator)
+
+```sh
+cd frontend/mobile
+npm run apk            # → dist/Physionexs-<version>.apk, talking to the live API
+adb install -r dist/Physionexs-1.0.0.apk
+```
+
+`API_URL=http://<LAN-IP>:8000 npm run apk` builds one that talks to a local backend instead. The build runs on this
+machine (no EAS account needed), as in the Jaymont Maison app: `expo prebuild` regenerates `android/` from `app.json`
+(it is never committed), then Gradle builds the release APK with the JavaScript bundled in, so no dev server is
+needed to run it. It needs **JDK 17** on `JAVA_HOME` (Java 21+ fails) and the Android SDK on `ANDROID_HOME`; the
+first build downloads missing SDK parts and takes 15–30 minutes. It's signed with the debug key unless
+`PHYSIONEXS_UPLOAD_*` is set in `~/.gradle/gradle.properties` (see `plugins/withReleaseSigning.js`); a debug-signed
+APK installs and runs fine but can't go on the Play Store. Bump `version` and `android.versionCode` in `app.json`
+for each build you hand out, so it installs over the previous one.
+
+"Continue with Google" in the app reuses the website's Google client: Google returns to
+`<web>/auth/google/callback` (already registered), which hands the reply to `physionexs://google-auth`, and the app
+finishes with PKCE. So it needs the current web and API deployed; `EXPO_PUBLIC_WEB_URL` picks the web host
+(default `https://physionexs-web.vercel.app`).
+
 ### After changing API schemas
 
 ```sh
